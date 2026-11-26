@@ -253,3 +253,195 @@ TEST(GalvoKpassSeamsTest, ATileLeftWithAFewDotsHandsThemOver) {
   params.min_cost = false;
   EXPECT_EQ(GalvoKpassSeams::build(params, two, pic.images())->handovers().size(), 0);
 }
+
+// --- horizontal seams on the cheapest path (hseam_min_cost) -----------------
+
+namespace galvo_kpass_test {
+
+/** 40 % tone with a 3 mm blank strip 3 to 6 mm below the horizontal seam. */
+inline Picture horizontalStripPicture() {
+  return makePicture(QRectF(230, 140, 270, 170), [](double x, double y) {
+    return y >= 228 && y < 231 && x >= 260 && x < 460 ? 0.0 : 0.4;
+  });
+}
+
+}  // namespace galvo_kpass_test
+
+TEST(GalvoKpassSeamsTest, HorizontalCheapestPathIsOffByDefault) {
+  using namespace galvo_kpass_test;
+  const Picture pic = horizontalStripPicture();
+  const auto seams = GalvoKpassSeams::build({}, lattice90(), pic.images());
+  EXPECT_FALSE(seams->horizontalMinCost());
+  EXPECT_EQ(seams->usedHRange(), 0);
+  // a tile is handed rows no further than the walk and half the spread
+  EXPECT_NEAR(seams->reachY(), 1 + 1 + 1 / kPpm, 1e-12);
+  // the range means nothing while it is off
+  GalvoKpassSeams::Params ranged;
+  ranged.hseam_min_cost_range = 3;
+  const auto same = GalvoKpassSeams::build(ranged, lattice90(), pic.images());
+  // the walk as it has always been: the blank strip does not move it, the
+  // passes stay equally spaced, and it stays within its 1 mm
+  long moved = 0;
+  double furthest = 0;
+  for (int px = pic.rect.left(); px <= pic.rect.right(); px++) {
+    for (int p = 0; p < 4; p++) {
+      moved += seams->horizontalCut(0, px, p) != same->horizontalCut(0, px, p);
+    }
+    const double mid = (seams->horizontalCut(0, px, 0) + seams->horizontalCut(0, px, 3)) / 2;
+    furthest = std::max(furthest, std::abs(mid - 225));
+    ASSERT_LE(std::abs(seams->horizontalCut(0, px, 0) - seams->horizontalCut(0, px, 3) - 2), 1e-5);
+  }
+  EXPECT_EQ(moved, 0);
+  EXPECT_LE(furthest, 1 + 1e-6);
+  // three cuts of the walk, as they were before the path could be asked for
+  EXPECT_NEAR(seams->horizontalCut(0, pic.rect.left() + 1000, 0), 225.8531168, 1e-6);
+  EXPECT_NEAR(seams->horizontalCut(0, pic.rect.left() + 2500, 1), 225.6875854, 1e-6);
+  EXPECT_NEAR(seams->horizontalCut(0, pic.rect.left() + 4000, 3), 224.0066838, 1e-6);
+  // and the vertical seams are not touched by turning the horizontal path on
+  GalvoKpassSeams::Params on;
+  on.hseam_min_cost = true;
+  const auto routed = GalvoKpassSeams::build(on, lattice90(), pic.images());
+  long vertical_moved = 0;
+  for (int py = pic.rect.top(); py <= pic.rect.bottom(); py++) {
+    for (int s = 0; s < 2; s++) {
+      vertical_moved += seams->verticalCut(s, py, seams->passOf(py)) !=
+                        routed->verticalCut(s, py, routed->passOf(py));
+    }
+  }
+  EXPECT_EQ(vertical_moved, 0);
+}
+
+TEST(GalvoKpassSeamsTest, HorizontalCheapestPathStaysWithinItsRange) {
+  using namespace galvo_kpass_test;
+  const Picture pic = horizontalStripPicture();
+  GalvoKpassSeams::Params params;
+  params.hseam_min_cost = true;
+  const auto seams = GalvoKpassSeams::build(params, lattice90(), pic.images());
+  EXPECT_TRUE(seams->horizontalMinCost());
+  EXPECT_NEAR(seams->usedHRange(), 6, 1e-9);
+  EXPECT_NEAR(seams->usedHWalk(), 1, 1e-9);  // still what the path is pulled to
+  EXPECT_NEAR(seams->reachY(), 6 + 1 + 1 / kPpm, 1e-12);
+  double furthest = 0;
+  for (int px = pic.rect.left(); px <= pic.rect.right(); px++) {
+    const double mid = (seams->horizontalCut(0, px, 0) + seams->horizontalCut(0, px, 3)) / 2;
+    furthest = std::max(furthest, std::abs(mid - 225));
+    for (int p = 0; p < 4; p++) {
+      // no cut further from the line than a tile is said to reach
+      ASSERT_LE(std::abs(seams->horizontalCut(0, px, p) - 225), seams->reachY());
+    }
+  }
+  EXPECT_LE(furthest, 6 + 1e-6);
+  EXPECT_GT(furthest, 1 + 1e-6);  // it did leave the walk's 1 mm
+
+  // a narrower range is kept to
+  params.hseam_min_cost_range = 2.5;
+  const auto narrow = GalvoKpassSeams::build(params, lattice90(), pic.images());
+  for (int px = pic.rect.left(); px <= pic.rect.right(); px++) {
+    const double mid = (narrow->horizontalCut(0, px, 0) + narrow->horizontalCut(0, px, 3)) / 2;
+    ASSERT_LE(std::abs(mid - 225), 2.5 + 1e-6);
+  }
+
+  // tile 100 in a 110 field leaves 5 mm: the range gives way to the spread
+  GalvoKpassSeams::Lattice tight = lattice90();
+  tight.step = QSizeF(100, 100);
+  tight.min_col = 2;
+  tight.max_col = 4;
+  tight.min_row = 1;
+  tight.max_row = 2;
+  params.hseam_min_cost_range = 6;
+  const auto shrunk = GalvoKpassSeams::build(params, tight, pic.images());
+  EXPECT_NEAR(shrunk->usedHRange(), 4, 1e-9);
+  EXPECT_NEAR(shrunk->usedHSpread(), 2, 1e-9);
+  for (int px = pic.rect.left(); px <= pic.rect.right(); px++) {
+    for (int p = 0; p < 4; p++) {
+      ASSERT_LE(std::abs(shrunk->horizontalCut(0, px, p) - 150), 5 + 1e-6);
+    }
+  }
+  // no margin at all: nothing to seek a path in
+  GalvoKpassSeams::Lattice none = tight;
+  none.step = QSizeF(110, 110);
+  const auto zero = GalvoKpassSeams::build(params, none, pic.images());
+  EXPECT_FALSE(zero->horizontalMinCost());
+  EXPECT_EQ(zero->usedHRange(), 0);
+}
+
+TEST(GalvoKpassSeamsTest, HorizontalCheapestPathFindsABlankStripAndClosesTheOffsets) {
+  using namespace galvo_kpass_test;
+  const Picture pic = horizontalStripPicture();
+  const auto walk = GalvoKpassSeams::build({}, lattice90(), pic.images());
+  GalvoKpassSeams::Params params;
+  params.hseam_min_cost = true;
+  const auto seams = GalvoKpassSeams::build(params, lattice90(), pic.images());
+  EXPECT_LT(seams->inkedCutColumns(), walk->inkedCutColumns());
+  int columns = 0, inside = 0, closed = 0;
+  for (int px = qRound(265 * kPpm); px < qRound(455 * kPpm); px++) {
+    double lo = 1e9, hi = -1e9;
+    for (int p = 0; p < 4; p++) {
+      const double cut = seams->horizontalCut(0, px, p);
+      lo = std::min(lo, cut);
+      hi = std::max(hi, cut);
+    }
+    columns++;
+    inside += lo >= 228 && hi <= 231;
+    closed += hi - lo < 1e-6;
+  }
+  EXPECT_GT(inside, columns * 0.97);  // all four cuts fall in the blank
+  EXPECT_GT(closed, columns * 0.97);  // on one line
+  // away from the strip the offsets are open again
+  const int far = qRound(245 * kPpm);
+  EXPECT_NEAR(seams->horizontalCut(0, far, 0) - seams->horizontalCut(0, far, 3), 2, 1e-5);
+}
+
+TEST(GalvoKpassSeamsTest, EveryDotHasOneOwnerWithBothSeamsOnTheCheapestPath) {
+  using namespace galvo_kpass_test;
+  // blank strips beside a vertical seam and beside the horizontal one
+  const Picture pic = makePicture(QRectF(230, 140, 270, 170), [](double x, double y) {
+    return (x >= 318 && x < 321 && y >= 170 && y < 290) ||
+                   (y >= 228 && y < 231 && x >= 330 && x < 460)
+               ? 0.0
+               : 0.4;
+  });
+  const auto lattice = lattice90();
+  GalvoKpassSeams::Params params;
+  params.hseam_min_cost = true;
+  const auto seams = GalvoKpassSeams::build(params, lattice, pic.images());
+  const auto again = GalvoKpassSeams::build(params, lattice, pic.images());
+  long dots = 0, owned = 0, out_of_field = 0, differ = 0, misplaced = 0;
+  long cells[2][3] = {};
+  for (int y = 0; y < pic.rect.height(); y++) {
+    const uchar* line = pic.dots.constScanLine(y);
+    for (int x = 0; x < pic.rect.width(); x++) {
+      if (line[x] == 255) continue;
+      dots++;
+      const int px = pic.rect.left() + x, py = pic.rect.top() + y;
+      int c, r, c2, r2;
+      seams->owner(px, py, &c, &r);
+      again->owner(px, py, &c2, &r2);
+      differ += c != c2 || r != r2;
+      if (c < 3 || c > 5 || r < 2 || r > 3) continue;
+      owned++;
+      cells[r - 2][c - 3]++;
+      const double mm_x = (px + 0.5) / kPpm, mm_y = (py + 0.5) / kPpm;
+      out_of_field += std::abs(mm_x - c * 90.0) > 55 || std::abs(mm_y - r * 90.0) > 55;
+      // the owner is the tile on this dot's side of its own pass's cuts
+      const int pass = seams->passOf(py);
+      const int row = mm_y >= seams->horizontalCut(0, px, pass) - 1e-9 ? 3 : 2;
+      const int col = 3 + (mm_x >= seams->verticalCut(0, py, pass)) +
+                      (mm_x >= seams->verticalCut(1, py, pass));
+      misplaced += row != r || col != c;
+      // and no further past its tile's square than a tile is said to reach
+      out_of_field += std::abs(mm_y - r * 90.0) > 45 + seams->reachY() ||
+                      std::abs(mm_x - c * 90.0) > 45 + seams->reachX();
+    }
+  }
+  EXPECT_GT(dots, 0);
+  EXPECT_EQ(owned, dots);  // every dot has a tile of the lattice ...
+  EXPECT_EQ(cells[0][0] + cells[0][1] + cells[0][2] + cells[1][0] + cells[1][1] + cells[1][2], dots);  // ... and only one
+  EXPECT_EQ(out_of_field, 0);
+  EXPECT_EQ(misplaced, 0);
+  EXPECT_EQ(differ, 0);
+  EXPECT_EQ(seams->handovers().size(), 0);
+  for (auto& row : cells) {
+    for (long n : row) EXPECT_GT(n, 0);
+  }
+}

@@ -384,6 +384,13 @@ void ToolpathExporterFcode::parseParam(const QJsonObject& param) {
     kpass.walk_length =
         param["galvo_seam_walk_length"].toDouble(kpass.walk_length);
     kpass.min_cost = param["galvo_seam_min_cost"].toBool(kpass.min_cost);
+    // The same for the horizontal seams, within a range of its own. Off until
+    // it has been run on a machine.
+    kpass.hseam_min_cost =
+        param["galvo_hseam_min_cost"].toBool(kpass.hseam_min_cost);
+    kpass.hseam_min_cost_range =
+        qMax(0.0, param["galvo_hseam_min_cost_range"].toDouble(
+                      kpass.hseam_min_cost_range));
     config_.galvo_pass_pause =
         qMax(0.0, param["galvo_pass_pause"].toDouble(0));
     config_.galvo_line_blend_overlap = param["galvo_line_blend_overlap"].toDouble(
@@ -3213,23 +3220,33 @@ void ToolpathExporterFcode::writeGalvoSeamsImage(
   };
   const QStringList title = {  // NOLINT
       QString("K-pass walk: %1 block(s), tile %2 x %3 mm, K = %4 (%5); "
-              "rows cut beside a dot: %6; tiles handed to a neighbour: %7")
+              "rows cut beside a dot: %6; columns x passes cut beside a dot: "
+              "%7; tiles handed to a neighbour: %8")
           .arg(blocks.size())
           .arg(config_.galvo_block_size.width())
           .arg(config_.galvo_block_size.height())
           .arg(passes)
           .arg(asked.directions)
           .arg(seams->inkedCutRows())
+          .arg(seams->inkedCutColumns())
           .arg(seams->handovers().size()),
       QString("vertical seams: %1 +/- %2 mm, spread %3 mm;  horizontal "
-              "seams: walk +/- %4 mm, spread %5 mm;  one colour per pass")
+              "seams: %4, spread %5 mm;  one colour per pass")
           .arg(seams->minCost() ? "cheapest path" : "walk")
           .arg(used(seams->usedVWalk(), asked.vseam_walk))
           .arg(used(seams->usedVSpread(), asked.vseam_spread))
-          .arg(used(seams->usedHWalk(), asked.hseam_walk))
+          .arg(seams->horizontalMinCost()
+                   ? QString("cheapest path +/- %1 mm, pulled to a walk +/- "
+                             "%2 mm")
+                         .arg(used(seams->usedHRange(),
+                                   asked.hseam_min_cost_range))
+                         .arg(used(seams->usedHWalk(), asked.hseam_walk))
+                   : QString("walk +/- %1 mm")
+                         .arg(used(seams->usedHWalk(), asked.hseam_walk)))
           .arg(used(seams->usedHSpread(), asked.hseam_spread)),
       QString("right: %1 mm around the middle crossing, one mark per row "
-              "where its pass cuts the vertical seam")
+              "where its pass cuts the vertical seam, one line per pass "
+              "along the horizontal one")
           .arg(zoom_mm),
   };
   for (int i = 0; i < title.size(); i++) {

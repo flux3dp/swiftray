@@ -27,7 +27,8 @@
  * drifts into blank areas and around small features that poke across the
  * lattice edge, and is the walk wherever the image gives it no reason to
  * leave. Where such a path runs in a blank strip the per-pass offsets close
- * up, so all K cuts fall inside the blank.
+ * up, so all K cuts fall inside the blank. A horizontal seam can be given the
+ * same (hseam_min_cost), the picture transposed, within a range of its own.
  *
  * Everything is worked out once for the whole lattice and then only read, so
  * every block asks the same object and gets answers that agree.
@@ -50,6 +51,13 @@ class GalvoKpassSeams {
     double walk_length = 10;
     /** Vertical seams follow the cheapest path through the tone. */
     bool min_cost = true;
+    /**
+     * Horizontal seams do too. Their walk is small, so the path gets a range
+     * of its own: mm either side of the lattice edge, the walk being only what
+     * it is pulled to. Off until it has been run on a machine.
+     */
+    bool hseam_min_cost = false;
+    double hseam_min_cost_range = 6;
   };
 
   /** The lattice of stops, and the pixel grid the dots sit on. */
@@ -114,8 +122,13 @@ class GalvoKpassSeams {
   double usedHWalk() const { return hwalk_; }
   double usedHSpread() const { return hspread_; }
   bool minCost() const { return min_cost_; }
+  /** Whether the horizontal seams are on the cheapest path, and its range. */
+  bool horizontalMinCost() const { return hmin_cost_; }
+  double usedHRange() const { return hrange_; }
   /** Rows of all vertical seams whose cut for their pass has a dot beside it. */
   int inkedCutRows() const { return inked_cut_rows_; }
+  /** The same for the horizontal seams, a column counting once per pass. */
+  int inkedCutColumns() const { return inked_cut_columns_; }
   /** Cells whose few dots were handed to a neighbour: (col, row) -> col. */
   struct Handover {
     int col;
@@ -133,17 +146,19 @@ class GalvoKpassSeams {
     QVector<float> path;     // mm off the nominal line, per row / column
     QVector<float> spread;   // 0..1 of the pass offset, per row / column
   };
-  void minCostPath(int seam_index, const QVector<Image>& images);
-  int countInked(const QVector<Image>& images, int row_px, int from_px,
-                 int to_px) const;
+  void minCostPath(Seam* seam, bool horizontal, const QVector<Image>& images);
+  int countInked(const QVector<Image>& images, bool horizontal, int along_px,
+                 int from_px, int to_px) const;
   void ownerUnmapped(int px, int py, int* col, int* row) const;
 
   Lattice lattice_;
   int passes_ = 1;
   QVector<bool> up_;
   double vwalk_ = 0, vspread_ = 0, hwalk_ = 0, hspread_ = 0;
+  double hrange_ = 0;  // mm; 0 unless the horizontal seams seek a path
   double walk_length_ = 10;
   bool min_cost_ = false;
+  bool hmin_cost_ = false;
   double reach_x_ = 0, reach_y_ = 0;
   QVector<double> voff_;  // mm per pass
   QVector<double> hoff_;
@@ -152,4 +167,5 @@ class GalvoKpassSeams {
   QVector<Seam> hseams_;  // indexed by col - col0_
   QVector<Handover> handovers_;
   int inked_cut_rows_ = 0;
+  int inked_cut_columns_ = 0;
 };

@@ -155,6 +155,18 @@ std::shared_ptr<const GalvoKpassSeams> GalvoKpassSeams::build(
     fitToMargin(lattice.half_field - lattice.step.height() / 2, &s.hwalk_,
                 &s.hspread_, "horizontal");
   }
+  // The cheapest path of a horizontal seam has a range of its own, wider than
+  // the walk it is pulled to, and that has to fit the field with the spread
+  // too.
+  double hrange = 0;
+  if (horizontal > 0 && params.hseam_min_cost) {
+    hrange = qMax(0.0, params.hseam_min_cost_range);
+    double spread = s.hspread_;  // fitted already; only the range gives way
+    fitToMargin(lattice.half_field - lattice.step.height() / 2, &hrange,
+                &spread, "horizontal cheapest path");
+  }
+  s.hrange_ = hrange;
+  s.hmin_cost_ = hrange > 0;
   // Equally spaced, the first pass furthest to the right (and furthest down).
   for (int p = 0; p < s.passes_; p++) {
     const double t = s.passes_ > 1 ? double(p) / (s.passes_ - 1) : 0.5;
@@ -165,8 +177,11 @@ std::shared_ptr<const GalvoKpassSeams> GalvoKpassSeams::build(
   s.reach_x_ = vertical > 0
                    ? s.vwalk_ + s.vspread_ / 2 + 1 / lattice.px_per_mm_x
                    : 0;
+  // A horizontal seam on the cheapest path strays as far as its range, or as
+  // far as the walk where the path was not worth seeking.
   s.reach_y_ = horizontal > 0
-                   ? s.hwalk_ + s.hspread_ / 2 + 1 / lattice.px_per_mm_y
+                   ? qMax(s.hwalk_, s.hrange_) + s.hspread_ / 2 +
+                         1 / lattice.px_per_mm_y
                    : 0;
 
   QRect range;
@@ -199,7 +214,12 @@ std::shared_ptr<const GalvoKpassSeams> GalvoKpassSeams::build(
   }
   if (s.min_cost_) {
     for (int k = 0; k < vertical; k++) {
-      s.minCostPath(k, images);
+      s.minCostPath(&s.vseams_[k], false, images);
+    }
+  }
+  if (s.hmin_cost_) {
+    for (int k = 0; k < horizontal; k++) {
+      s.minCostPath(&s.hseams_[k], true, images);
     }
   }
 
@@ -302,24 +322,71 @@ std::shared_ptr<const GalvoKpassSeams> GalvoKpassSeams::build(
     }
   }
   s.inked_cut_rows_ = inked_rows;
+  // The same for the horizontal seams: every column is cut once per pass.
+  int inked_columns = 0;
+  for (int k = 0; k < s.hseams_.size(); k++) {
+    for (int i = 0; i < s.cols_; i++) {
+      const int px = s.col0_ + i;
+      for (int p = 0; p < s.passes_; p++) {
+        const double cut = s.horizontalCut(k, px, p);
+        const int j =
+            int(std::floor((cut + lattice.offset.y()) * lattice.px_per_mm_y));
+        bool inked = false;
+        for (const Image& image : images) {
+          if (!image.dots || px < image.rect.left() ||
+              px > image.rect.right()) {
+            continue;
+          }
+          const int x = px - image.rect.left();
+          for (int py = qMax(j - 1, image.rect.top());
+               py <= qMin(j + 1, image.rect.bottom()); py++) {
+            const uchar* line = image.dots->constScanLine(py - image.rect.top());
+            inked = inked || line[x] != 255;
+          }
+        }
+        inked_columns += inked ? 1 : 0;
+      }
+    }
+  }
+  s.inked_cut_columns_ = inked_columns;
   qInfo() << "[Export] galvo K-pass seams:" << s.passes_ << "passes,"
           << vertical << "vertical seam(s)"
           << (s.min_cost_ ? "on the cheapest path" : "on a walk") << "+/-"
           << s.vwalk_ << "mm, spread" << s.vspread_ << "mm;" << horizontal
-          << "horizontal seam(s) +/-" << s.hwalk_ << "mm, spread" << s.hspread_
-          << "mm; rows cut beside a dot:" << inked_rows;
+          << "horizontal seam(s)"
+          << (s.hmin_cost_ ? "on the cheapest path" : "on a walk") << "+/-"
+          << (s.hmin_cost_ ? s.hrange_ : s.hwalk_) << "mm, spread" << s.hspread_
+          << "mm; rows cut beside a dot:" << inked_rows
+          << "; columns x passes cut beside a dot:" << inked_columns;
   return seams;
 }
 
-int GalvoKpassSeams::countInked(const QVector<Image>& images, int row_px,
-                                int from_px, int to_px) const {
+int GalvoKpassSeams::countInked(const QVector<Image>& images, bool horizontal,
+                                int along_px, int from_px, int to_px) const {
   int count = 0;
   for (const Image& image : images) {
-    if (!image.source || row_px < image.rect.top() ||
-        row_px > image.rect.bottom()) {
+    if (!image.source) {
       continue;
     }
-    const uchar* line = image.source->constScanLine(row_px - image.rect.top());
+    if (horizontal) {
+      // down a column: `along_px` is the column, from / to are rows
+      if (along_px < image.rect.left() || along_px > image.rect.right()) {
+        continue;
+      }
+      const int x = along_px - image.rect.left();
+      const int a = qMax(from_px, image.rect.top());
+      const int b = qMin(to_px, image.rect.bottom());
+      for (int py = a; py <= b; py++) {
+        const uchar* line = image.source->constScanLine(py - image.rect.top());
+        count += line[x] != 255 ? 1 : 0;
+      }
+      continue;
+    }
+    if (along_px < image.rect.top() || along_px > image.rect.bottom()) {
+      continue;
+    }
+    const uchar* line =
+        image.source->constScanLine(along_px - image.rect.top());
     const int a = qMax(from_px, image.rect.left());
     const int b = qMin(to_px, image.rect.right());
     for (int px = a; px <= b; px++) {
@@ -329,31 +396,50 @@ int GalvoKpassSeams::countInked(const QVector<Image>& images, int row_px,
   return count;
 }
 
-void GalvoKpassSeams::minCostPath(int seam_index,
+/**
+ * One routine for both kinds of seam. It works *along* the seam and *across*
+ * it: for a vertical seam that is down the rows and across x, for a
+ * horizontal one along the columns and across y -- the same search on the
+ * picture transposed. `seam->path` comes in as the slow walk the path is
+ * pulled to and goes out as the path.
+ */
+void GalvoKpassSeams::minCostPath(Seam* seam_to_route, bool horizontal,
                                   const QVector<Image>& images) {
-  Seam& seam = vseams_[seam_index];
-  const double ppx = lattice_.px_per_mm_x;
-  const double ppy = lattice_.px_per_mm_y;
+  Seam& seam = *seam_to_route;
+  // pixels per mm, the grid's offset and the picture's extent, each way
+  const double pp_across =
+      horizontal ? lattice_.px_per_mm_y : lattice_.px_per_mm_x;
+  const double pp_along =
+      horizontal ? lattice_.px_per_mm_x : lattice_.px_per_mm_y;
+  const double across_offset =
+      horizontal ? lattice_.offset.y() : lattice_.offset.x();
+  const int along0 = horizontal ? col0_ : row0_;
+  const int count = horizontal ? cols_ : rows_;
+  // How far the path may stray. A vertical seam's is its walk's range; a
+  // horizontal one's walk is small and the path has a range of its own.
+  const double range = horizontal ? hrange_ : vwalk_;
+  const double spread = horizontal ? hspread_ : vspread_;
   // Cells of whole pixels, as near the nominal size as the grid allows.
-  const int cell_x = qMax(1, qRound(kCostCellMm * ppx));
-  const int cell_y = qMax(1, qRound(kCostCellMm * ppy));
-  const double cw = cell_x / ppx;  // mm
-  const double ch = cell_y / ppy;
-  const int hc = rows_ / cell_y;
+  const int cell_across = qMax(1, qRound(kCostCellMm * pp_across));
+  const int cell_along = qMax(1, qRound(kCostCellMm * pp_along));
+  const double cw = cell_across / pp_across;  // mm
+  const double ch = cell_along / pp_along;
+  const int hc = count / cell_along;
   if (hc < 2) {
     return;
   }
-  const double half = vspread_ / 2;
-  const int nb = qRound(vwalk_ / cw);  // cells the path may stray, each side
-  const int nh = qRound(half / cw);    // cells the offsets reach, each side
+  const double half = spread / 2;
+  const int nb = qRound(range / cw);  // cells the path may stray, each side
+  const int nh = qRound(half / cw);   // cells the offsets reach, each side
   if (nb < 1) {
     return;
   }
   const int n = 2 * nb + 1;            // candidate positions
   const int ncol = 2 * (nb + nh) + 1;  // cells of tone needed around them
-  // The pixel column whose left edge is the nominal line.
-  const int i0 = qRound((seam.nominal + lattice_.offset.x()) * ppx);
-  const int lo = i0 - (nb + nh) * cell_x - cell_x / 2;
+  // The pixel column (row, for a horizontal seam) whose near edge is the
+  // nominal line.
+  const int i0 = qRound((seam.nominal + across_offset) * pp_across);
+  const int lo = i0 - (nb + nh) * cell_across - cell_across / 2;
 
   // Mean tone and "any ink at all", per cell.
   QVector<float> coarse(hc * ncol, 0.0f);
@@ -362,33 +448,38 @@ void GalvoKpassSeams::minCostPath(int seam_index,
     if (!image.source) {
       continue;
     }
-    const int x_from = qMax(lo, image.rect.left());
-    const int x_to = qMin(lo + ncol * cell_x - 1, image.rect.right());
-    const int y_from = qMax(row0_, image.rect.top());
-    const int y_to = qMin(row0_ + hc * cell_y - 1, image.rect.bottom());
+    // The window of tone wanted, on the pixel grid as it lies.
+    const QRect window =
+        horizontal ? QRect(along0, lo, hc * cell_along, ncol * cell_across)
+                   : QRect(lo, along0, ncol * cell_across, hc * cell_along);
+    const int x_from = qMax(window.left(), image.rect.left());
+    const int x_to = qMin(window.right(), image.rect.right());
+    const int y_from = qMax(window.top(), image.rect.top());
+    const int y_to = qMin(window.bottom(), image.rect.bottom());
     for (int py = y_from; py <= y_to; py++) {
       const uchar* line = image.source->constScanLine(py - image.rect.top());
-      const int r = (py - row0_) / cell_y;
       for (int px = x_from; px <= x_to; px++) {
         const uchar v = line[px - image.rect.left()];
         if (v == 255) {
           continue;
         }
-        const int c = (px - lo) / cell_x;
+        const int r = ((horizontal ? px : py) - along0) / cell_along;
+        const int c = ((horizontal ? py : px) - lo) / cell_across;
         coarse[r * ncol + c] += float(1 - v / 255.0);
         inked[r * ncol + c] = 1;
       }
     }
   }
-  const float cell_area = float(cell_x * cell_y);
+  const float cell_area = float(cell_across * cell_along);
   for (float& v : coarse) {
     v /= cell_area;
   }
 
   // The walk, at the middle of each row of cells: what the path is pulled to.
+  // (A "row" from here on is a step along the seam, whichever way it runs.)
   QVector<double> walk(hc);
   for (int r = 0; r < hc; r++) {
-    walk[r] = seam.path[qMin(rows_ - 1, r * cell_y + cell_y / 2)];
+    walk[r] = seam.path[qMin(count - 1, r * cell_along + cell_along / 2)];
   }
   // Cost of standing at candidate k in row r: the tone averaged over the band
   // the K offsets cover around it, plus the pull. Nothing if the candidate sits
@@ -417,7 +508,7 @@ void GalvoKpassSeams::minCostPath(int seam_index,
       const double offset = (k - nb) * cw;
       cost[r * n + k] =
           float(band + kCostPull * std::abs(offset - walk[r]) /
-                           qMax(vwalk_, kEpsilon));
+                           qMax(range, kEpsilon));
     }
   }
 
@@ -464,48 +555,51 @@ void GalvoKpassSeams::minCostPath(int seam_index,
     smooth[r] = sum / window;
   }
 
-  // Back onto the pixel rows.
-  const int half_strip_px = int(std::ceil(kBlankStripMm / 2 * ppx));
-  const int half_spread_px = int(std::ceil(half * ppx)) + 1;
+  // Back onto the pixel rows (columns, for a horizontal seam).
+  const int half_strip_px = int(std::ceil(kBlankStripMm / 2 * pp_across));
+  const int half_spread_px = int(std::ceil(half * pp_across)) + 1;
   auto cut_px = [&](double offset) {
-    return qRound((seam.nominal + offset + lattice_.offset.x()) * ppx);
+    return qRound((seam.nominal + offset + across_offset) * pp_across);
   };
-  QVector<uchar> in_strip(rows_, 0), needs(rows_, 0);
-  for (int j = 0; j < rows_; j++) {
-    const int py = row0_ + j;
-    double at = qBound(-vwalk_,
-                       interpolate(smooth, cell_y / 2.0, cell_y, j), vwalk_);
+  QVector<uchar> in_strip(count, 0), needs(count, 0);
+  for (int j = 0; j < count; j++) {
+    const int along = along0 + j;
+    auto ink = [&](int centre, int half_width) {
+      return countInked(images, horizontal, along, centre - half_width,
+                        centre + half_width);
+    };
+    double at =
+        qBound(-range,
+               interpolate(smooth, cell_along / 2.0, cell_along, j), range);
     const int i = cut_px(at);
-    if (countInked(images, py, i - half_strip_px, i + half_strip_px) > 0) {
+    if (ink(i, half_strip_px) > 0) {
       // Smoothing has pushed the path out of a strip too narrow to be
       // smoothed in; the unsmoothed position is still inside it.
-      const double unsmoothed = interpolate(raw, cell_y / 2.0, cell_y, j);
-      const int iu = cut_px(unsmoothed);
-      if (countInked(images, py, iu - half_strip_px, iu + half_strip_px) == 0) {
+      const double unsmoothed =
+          interpolate(raw, cell_along / 2.0, cell_along, j);
+      if (ink(cut_px(unsmoothed), half_strip_px) == 0) {
         at = unsmoothed;
       }
     }
     seam.path[j] = float(at);
     const int ia = cut_px(at);
-    in_strip[j] =
-        countInked(images, py, ia - half_strip_px, ia + half_strip_px) == 0;
-    needs[j] =
-        countInked(images, py, ia - half_spread_px, ia + half_spread_px) > 0;
+    in_strip[j] = ink(ia, half_strip_px) == 0;
+    needs[j] = ink(ia, half_spread_px) > 0;
   }
 
   // Close the offsets up along every stretch that runs in a blank strip and
   // would otherwise put a cut on ink. Rows with no ink anywhere near may lie
   // inside such a stretch; it starts and ends on rows that need it.
-  QVector<uchar> closed(rows_, 0);
-  const int min_run = int(std::ceil(kSpreadRunMm * ppy));
-  for (int j = 0; j < rows_;) {
+  QVector<uchar> closed(count, 0);
+  const int min_run = int(std::ceil(kSpreadRunMm * pp_along));
+  for (int j = 0; j < count;) {
     if (!(in_strip[j] && needs[j])) {
       j++;
       continue;
     }
     int end = j;
     int k = j;
-    while (k < rows_ && in_strip[k]) {
+    while (k < count && in_strip[k]) {
       if (needs[k]) {
         end = k;
       }
@@ -519,10 +613,10 @@ void GalvoKpassSeams::minCostPath(int seam_index,
     j = k;
   }
   // ... and open them again over kSpreadRampMm either side of it.
-  const double ramp_rows = kSpreadRampMm * ppy;
+  const double ramp_rows = kSpreadRampMm * pp_along;
   int nearest = -1;
-  QVector<int> distance(rows_, std::numeric_limits<int>::max());
-  for (int j = 0; j < rows_; j++) {
+  QVector<int> distance(count, std::numeric_limits<int>::max());
+  for (int j = 0; j < count; j++) {
     if (closed[j]) {
       nearest = j;
     }
@@ -531,7 +625,7 @@ void GalvoKpassSeams::minCostPath(int seam_index,
     }
   }
   nearest = -1;
-  for (int j = rows_ - 1; j >= 0; j--) {
+  for (int j = count - 1; j >= 0; j--) {
     if (closed[j]) {
       nearest = j;
     }
@@ -539,7 +633,7 @@ void GalvoKpassSeams::minCostPath(int seam_index,
       distance[j] = qMin(distance[j], nearest - j);
     }
   }
-  for (int j = 0; j < rows_; j++) {
+  for (int j = 0; j < count; j++) {
     seam.spread[j] = distance[j] == std::numeric_limits<int>::max()
                          ? 1.0f
                          : float(qMin(1.0, distance[j] / ramp_rows));
