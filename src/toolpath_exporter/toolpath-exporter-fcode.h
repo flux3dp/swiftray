@@ -146,7 +146,11 @@ struct Config {
   bool galvo_dither_blue_noise = true;
   // Before a jump across a blank of the picture at least _min mm long, the
   // beam waits _wait us on the dot it leaves (LaserRasterGalvoFactory::Blend).
-  double galvo_blank_jump_wait = 300;
+  // 0 since the runs of dots are started and ended (GalvoParams::dot_runs): a
+  // short run already holds five dwells on its last dot and a long one leaves
+  // its afterglow to its last dots, so this wait only stacked on top. 300 was
+  // the value before that, and is what to send with the run handling off.
+  double galvo_blank_jump_wait = 0;
   double galvo_blank_jump_min = 0.5;
   // The K-pass walk seam strategy, "dot-kpass-walk" (GalvoKpassSeams).
   bool galvo_kpass = false;
