@@ -61,7 +61,7 @@ struct Walk {
     }
     for (int i = end.fired; i < n; i++) {
       go(xs[i], at_y);
-      deficit.wait(GalvoDotRuns::kVisitUs);
+      deficit.wait(end.visit_us);
       records++;
     }
     if (end.hold_us > 0) {
@@ -204,6 +204,12 @@ TEST(GalvoDotRuns, LongRunsVisitTheirLastDotsShortOnesHold) {
   EXPECT_EQ(end.fired, 22);
   EXPECT_EQ(end.visited, 3);
   EXPECT_NEAR(end.hold_us, 0, 1e-9);
+  // A visited dot is stood on as long as a fired one, unless told otherwise.
+  EXPECT_NEAR(end.visit_us, 80, 1e-9);
+  EXPECT_NEAR(GalvoDotRuns::planEnd(s, 25, 60, 200).visit_us, 60, 1e-9);
+  s.end_skip_visit_us = 40;
+  EXPECT_NEAR(GalvoDotRuns::planEnd(s, 25, 80, 200).visit_us, 40, 1e-9);
+  s.end_skip_visit_us = 0;
   end = GalvoDotRuns::planEnd(s, 20, 80, 200);  // 20 dots is long
   EXPECT_EQ(end.visited, 3);
   end = GalvoDotRuns::planEnd(s, 19, 80, 200);
@@ -238,6 +244,8 @@ TEST(GalvoDotRuns, ThreeRowsGetThePulsesTheReferenceGaveThem) {
   const int expected_k[9] = {6, 2, 4, 0, 4, 0, 1, 2, 4};
   const int expected_records[9] = {62, 25, 11, 3, 29, 50, 52, 25, 11};
   Walk walk;
+  // The reference stood 40 us on a visited dot.
+  walk.settings.end_skip_visit_us = 40;
   int at = 0;
   for (int row = 0; row < 3; row++) {
     const bool reversed = row == 1;

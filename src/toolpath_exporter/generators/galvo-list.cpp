@@ -747,9 +747,9 @@ void GalvoListWriter::writeHandledRun(const int* sites, int n) {
   // waits it out where it stands.
   for (int i = end.fired; i < n; i++) {
     jumpForDot(at(i));
-    emit(GalvoOp::LONG_DELAY, {GalvoDotRuns::kVisitUs});
-    list_time_ms_ += GalvoDotRuns::kVisitUs / 1000;
-    deficit_.wait(GalvoDotRuns::kVisitUs);
+    emit(GalvoOp::LONG_DELAY, {end.visit_us});
+    list_time_ms_ += end.visit_us / 1000;
+    deficit_.wait(end.visit_us);
   }
   if (end.hold_us > 0) {
     emit(GalvoOp::LONG_DELAY, {end.hold_us});

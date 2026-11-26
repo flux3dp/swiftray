@@ -35,6 +35,13 @@ struct Settings {
   int end_skip_dots = 3;
   int end_skip_min_run = 20;
   /**
+   * How long the beam stands on a dot it only visits, us; 0 for the dot's own
+   * dwell, so a visited dot keeps a fired dot's rhythm (the card adds its jump
+   * delay to both). The machine tests up to test130 stood 40 us whatever the
+   * dwell, a number nobody chose with care.
+   */
+  double end_skip_visit_us = 0;
+  /**
    * A shorter run holds on its last dot until the gate has been closed this
    * many dwells; the laser off delay is part of that time already.
    */
@@ -79,13 +86,12 @@ std::vector<std::pair<int, int>> splitRuns(const std::vector<int>& sites,
 struct RunEnd {
   /** The first this-many dots are fired. */
   int fired = 0;
-  /** The rest are jumped to and waited on kVisitUs each. */
+  /** The rest are jumped to and waited on `visit_us` each. */
   int visited = 0;
+  double visit_us = 0;
   /** A wait on the last dot after it, us; 0 for none. */
   double hold_us = 0;
 };
-/** How long the beam stands on a dot it only visits, us. */
-constexpr double kVisitUs = 40;
 RunEnd planEnd(const Settings& s, int n, double dwell_us, double off_delay_us);
 
 /**

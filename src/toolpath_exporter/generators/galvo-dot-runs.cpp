@@ -128,6 +128,7 @@ RunEnd planEnd(const Settings& s, int n, double dwell_us,
     // Long: the afterglow marks the last dots. One is always fired.
     end.visited = std::max(0, std::min(s.end_skip_dots, n - 1));
     end.fired = n - end.visited;
+    end.visit_us = s.end_skip_visit_us > 0 ? s.end_skip_visit_us : dwell_us;
     return end;
   }
   if (s.short_run_off_factor > 0) {
