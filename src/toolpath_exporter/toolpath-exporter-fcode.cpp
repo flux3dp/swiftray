@@ -81,6 +81,19 @@ ToolpathExporterFcode::ToolpathExporterFcode(
   if (is_galvo_machine_ && proc.galvo()) {
     proc.galvo()->params() = config_.galvo_params;
     proc.galvo()->set_max_commands_per_list(config_.galvo_max_list_commands);
+    if (config_.galvo_jump_delay_set) {
+      // The player merges a job's GALVO_OPTICS over the machine's stored galvo
+      // settings and turns jumpDelay into ";CONFIG jump_delay min max limit"
+      // (BeamOS player_v4 galvo_optics.h); a job without it gets the card's
+      // default back. The list times are estimated with the same three.
+      const GalvoParams& g = config_.galvo_params;
+      proc.add_metadata(
+          "GALVO_OPTICS",
+          QJsonObject{{"jumpDelay",
+                       QJsonObject{{"min", g.jump_delay_min_us},
+                                   {"max", g.jump_delay_max_us},
+                                   {"limit", g.jump_delay_limit_mm}}}});
+    }
   }
 
   if (hardware_ == HardwareType::BM2) {
@@ -466,6 +479,69 @@ void ToolpathExporterFcode::parseParam(const QJsonObject& param) {
     g.pulse_length_us = param["galvo_mopa_pulse_length"].toDouble(0);
     config_.galvo_max_list_commands =
         param["galvo_max_list_commands"].toInt(10000);
+    // How the runs of a dithered image's dots are started and ended on the CO2
+    // tube (galvo-dot-runs.h). Beam Studio sends none of these untouched, so
+    // the defaults are the values the 80 us tests settled on, and all of it is
+    // on unless the caller switches it off: galvo_start_comp false and the
+    // other three 0 give the output there was before.
+    GalvoDotRuns::Settings& runs = g.dot_runs;
+    runs.start_comp = param["galvo_start_comp"].toBool(runs.start_comp);
+    if (param.contains("galvo_start_comp_idle") ||
+        param.contains("galvo_start_comp_gain")) {
+      // The two lists are one table: both are read, each falling back to its
+      // default, and a pair that does not fit together is refused whole.
+      bool idle_ok = true;
+      bool gain_ok = true;
+      const std::vector<double> idle =
+          param.contains("galvo_start_comp_idle")
+              ? GalvoDotRuns::parseList(
+                    param["galvo_start_comp_idle"].toString(), &idle_ok)
+              : runs.idle_ms;
+      const std::vector<double> gain =
+          param.contains("galvo_start_comp_gain")
+              ? GalvoDotRuns::parseList(
+                    param["galvo_start_comp_gain"].toString(), &gain_ok)
+              : runs.gain_us;
+      if (!idle_ok || !gain_ok || !runs.setTable(idle, gain)) {
+        qWarning() << "[Export] galvo_start_comp_idle / _gain are not two "
+                      "lists of one length with ascending idle times; the "
+                      "default table is used";
+      }
+    }
+    runs.max_us =
+        qMax(0.0, param["galvo_start_comp_max"].toDouble(runs.max_us));
+    runs.end_skip_dots =
+        qMax(0, param["galvo_end_skip_dots"].toInt(runs.end_skip_dots));
+    runs.end_skip_min_run =
+        qMax(1, param["galvo_end_skip_min_run"].toInt(runs.end_skip_min_run));
+    runs.short_run_off_factor = qMax(
+        0.0, param["galvo_short_run_off_factor"].toDouble(
+                 runs.short_run_off_factor));
+    // A run is parted by the same blank a jump waits before.
+    runs.run_gap_mm = config_.galvo_blank_jump_min;
+    g.list_end_wait_us = qMax(
+        0.0, param["galvo_list_end_wait"].toDouble(g.list_end_wait_us));
+    // The card's jump delay. Only a job that sends one of the three has it
+    // written into its metadata; any other runs at the card's own window.
+    if (param.contains("galvo_jump_delay_min") ||
+        param.contains("galvo_jump_delay_max") ||
+        param.contains("galvo_jump_delay_limit")) {
+      // The player takes whole microseconds, 0..65535, max not below min.
+      const double lo = std::round(qBound(
+          0.0, param["galvo_jump_delay_min"].toDouble(g.jump_delay_min_us),
+          65535.0));
+      const double hi = std::round(qBound(
+          lo, param["galvo_jump_delay_max"].toDouble(g.jump_delay_max_us),
+          65535.0));
+      const double limit =
+          param["galvo_jump_delay_limit"].toDouble(g.jump_delay_limit_mm);
+      g.jump_delay_min_us = lo;
+      g.jump_delay_max_us = qMax(lo, hi);
+      if (limit > 0) {
+        g.jump_delay_limit_mm = limit;
+      }
+      config_.galvo_jump_delay_set = true;
+    }
   }
 
   if (param.contains("acc_override")) {
@@ -1471,6 +1547,13 @@ void ToolpathExporterFcode::applyGalvoLayerParams() {
     // Standby is pre-ionization, which is a CO2 notion; the Mopa head skips the
     // call, as the text path did before it was removed.
     g.emit_standby = false;
+    // So are the start and end handling of dot runs and the list-end wait:
+    // they answer a glass tube's slow rise and afterglow, measured on the CO2
+    // head only.
+    g.dot_runs.start_comp = false;
+    g.dot_runs.end_skip_dots = 0;
+    g.dot_runs.short_run_off_factor = 0;
+    g.list_end_wait_us = 0;
   } else {
     // The CO2 head has no separate power input: its duty cycle is the power, so
     // the writer derives opcode 12's second parameter and re-sends it whenever

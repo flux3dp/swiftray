@@ -8,7 +8,9 @@
 #include <functional>
 #include <initializer_list>
 #include <memory>
+#include <vector>
 
+#include "galvo-dot-runs.h"
 #include "galvo-field-correction.h"
 
 class FCodeGenerator;
@@ -127,15 +129,28 @@ struct GalvoParams {
   // Non-zero switches marking to dotting: jump to the point, then LASER_ON.
   double dotting_time_us = 0;
 
-  // The delay-mode window, as bsl hands it to the card. These are not settings:
-  // set_delay_mode is a CONTROL instruction with no LIST form (§16-C), so it is
-  // called once per job with compile-time constants (bsl_controller.cpp:440),
-  // and a file cannot ask for anything else. They live here only because §14
-  // requires this estimate to use the numbers the card is actually running.
+  // The delay-mode window, as bsl hands it to the card. set_delay_mode is a
+  // CONTROL instruction with no LIST form (§16-C), so it is called once per job
+  // and no list can ask for anything else. These are the card's own numbers,
+  // and what §14 requires this estimate to use.
   static constexpr double kJumpDelayMinUs = 200;
   static constexpr double kJumpDelayMaxUs = 400;
   // The jump length at which the delay reaches its maximum, in mm.
   static constexpr double kJumpDelayLimitMm = 10;
+  // The window the job runs with. A job may ask the player for another one in
+  // its metadata (GALVO_OPTICS.jumpDelay, written by the exporter when
+  // galvo_jump_delay_* is sent); the estimate then has to follow it.
+  double jump_delay_min_us = kJumpDelayMinUs;
+  double jump_delay_max_us = kJumpDelayMaxUs;
+  double jump_delay_limit_mm = kJumpDelayLimitMm;
+
+  // --- dithered-image dots on a CO2 tube -----------------------------------
+  // How a run of dots is started and ended (galvo-dot-runs.h). Only the dot
+  // runs a caller opens for it are touched: beginDotRun()'s `image_dots`.
+  GalvoDotRuns::Settings dot_runs;
+  // LONG_DELAY after the last of those dots in a list, before the list ends:
+  // without it a list's last run comes out weak (test120). 0 = none.
+  double list_end_wait_us = 2000;
 
   /**
    * §14's jump delay, for a jump of `distance_mm`.
@@ -149,9 +164,9 @@ struct GalvoParams {
    */
   double jump_delay_ms(double distance_mm) const {
     const double reach =
-        qBound(0.0, distance_mm / kJumpDelayLimitMm, 1.0);
-    return (kJumpDelayMinUs +
-            (kJumpDelayMaxUs - kJumpDelayMinUs) * reach) /
+        qBound(0.0, distance_mm / jump_delay_limit_mm, 1.0);
+    return (jump_delay_min_us +
+            (jump_delay_max_us - jump_delay_min_us) * reach) /
            1000;
   }
   double laser_delay_ms() const {
@@ -276,10 +291,17 @@ class GalvoListWriter {
    * contributes nothing but "this site is dark": every limit, record boundary,
    * list boundary and the whole time estimate are settled here, because this is
    * where the list state is.
+   *
+   * `image_dots` says the sweep is a line of a dithered image. Those get the
+   * start and end handling of params().dot_runs when any of it is on: the line
+   * is held back until endDotRun() (or a dwell()), cut into runs, and each run
+   * goes out with its warm-up pulses and its visited-only dots written one by
+   * one around a packed body. They are also what the list-end wait waits for.
    */
   void beginDotRun(const QPointF& base_mm,
                    const QPointF& step_mm,
-                   double dwell_us);
+                   double dwell_us,
+                   bool image_dots = false);
   /** One dot, at `base_mm + site * step_mm`. Sites must strictly increase. */
   void dotAt(int site);
   void endDotRun();
@@ -345,6 +367,24 @@ class GalvoListWriter {
   bool correcting() const { return params_.field_correction && params_.field_correction->enabled(); }
   /** One straight mark, written as pieces short enough for the correction to bend. */
   void markPieces(const QPointF& p);
+  /** Add the dot at `site`, which is at `p`, to the packed record being built. */
+  void packDot(int site, const QPointF& p);
+  /** Whether the run that is open gets the start and end handling. */
+  bool handlingRuns() const { return run_image_dots_ && params_.dot_runs.active(); }
+  /** Write the line held back in run_sites_, run by run. */
+  void flushDotRuns();
+  /** One run of a held-back line: `n` sites of the open sweep, in order. */
+  void writeHandledRun(const int* sites, int n);
+  /**
+   * A jump to `p` for a dot written on its own. Unlike jumpTo() it is written
+   * even when the beam already stands there: the card pays its jump delay for
+   * it, which is what keeps two pulses on one dot apart.
+   */
+  void jumpForDot(const QPointF& p);
+  /** JUMP_ABS + LASER_ON, one dot written out. */
+  void writeDot(const QPointF& p, double us);
+  /** The list-end wait, if a dot of an image has been written since the last. */
+  void writeListEndWait();
   /** Stage a fresh packed record whose first site is `site`. */
   void openDotRecord(int site);
   /**
@@ -420,5 +460,17 @@ class GalvoListWriter {
   int rec_last_site_ = 0;
   int rec_dots_ = 0;
   int rec_budget_ = 0;  // dots, 0 = no cap
+
+  // Dithered-image dots (GalvoParams::dot_runs).
+  bool run_image_dots_ = false;
+  // The sites of the line being held back, in sweep order.
+  std::vector<int> run_sites_;
+  // Idle time and owed laser-on time of the list being built.
+  GalvoDotRuns::Deficit deficit_;
+  // Records in the list when its prologue ended; more than this, and the list
+  // holds something a split before a run would close off.
+  int list_prologue_commands_ = 0;
+  // An image dot has been written since the last list-end wait.
+  bool list_end_wait_due_ = false;
   uint8_t rec_mask_[kPackedDotSlots * 8] = {};
 };

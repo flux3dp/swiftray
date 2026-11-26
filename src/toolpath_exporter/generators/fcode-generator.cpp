@@ -797,6 +797,18 @@ unsigned long FCodeGeneratorV2::write_metadata() {
     // quotes
     if (it.value().isDouble()) {
       write_metadata_(it.key(), QString::number(it.value().toInt()), &crc_val, false);
+    } else if (it.value().isObject()) {
+      // An object goes out as the JSON it is (GALVO_OPTICS: the player reads
+      // it as an object and ignores a string). Written here rather than
+      // through write_metadata_, which would put a string back in its place.
+      const QByteArray key = it.key().toUtf8();
+      const QByteArray json =
+          QJsonDocument(it.value().toObject()).toJson(QJsonDocument::Compact);
+      write_to_all("\"", 1, &crc_val);
+      write_to_all(key.constData(), key.size(), &crc_val);
+      write_to_all("\":", 2, &crc_val);
+      write_to_all(json.constData(), json.size(), &crc_val);
+      write_to_all(",", 1, &crc_val);
     } else {
       write_metadata_(it.key(), it.value().toString(), &crc_val);
     }

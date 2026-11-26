@@ -1,6 +1,7 @@
 #include <gtest/gtest.h>
 #include "test_gui.h"
 #include "test_canvas.h"
+#include "test_galvo_dot_runs.h"
 #include "test_galvo_kpass_seams.h"
 #include "test_laser_texture.h"
 #include "test_stl_utils.h"

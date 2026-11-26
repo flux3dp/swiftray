@@ -447,7 +447,12 @@ void LaserRasterGalvoFactory::emitLine(const Entry& entry,
                                     : QPointF(base_along, fixed),
                          transposed ? QPointF(0, step_along)
                                     : QPointF(step_along, 0),
-                         galvo->params().dotting_time_us);
+                         galvo->params().dotting_time_us,
+                         // A dithered image's own dots: these are the ones
+                         // whose runs are started and ended for a CO2 tube
+                         // (GalvoParams::dot_runs). The hybrid's band dots
+                         // are not.
+                         true);
     }
     for (int i = 0; i < length; i++) {
       const int at = reversed ? length - 1 - i : i;

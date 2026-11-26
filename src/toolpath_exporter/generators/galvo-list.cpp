@@ -66,6 +66,9 @@ void GalvoListWriter::endBlock() {
 }
 
 void GalvoListWriter::dwell(double us) {
+  // The wait falls after the dots already handed over, so a line being held
+  // back goes out first -- and ends its run there, which a blank does anyway.
+  flushDotRuns();
   if (us <= 0 || !in_block_ || !list_open_ || !emitted_valid_ ||
       split_pending_) {
     return;
@@ -73,6 +76,7 @@ void GalvoListWriter::dwell(double us) {
   closeDotRecord();
   emit(GalvoOp::LONG_DELAY, {us});
   list_time_ms_ += us / 1000;
+  deficit_.wait(us);
 }
 
 void GalvoListWriter::pause(double seconds) {
@@ -196,6 +200,10 @@ void GalvoListWriter::openList() {
   // A fresh list leaves the board's position unknown to us, so force the next
   // move to be absolute.
   emitted_valid_ = false;
+  // Nor is anything known of the tube: the list's first run owes the cap.
+  deficit_.reset();
+  list_prologue_commands_ = list_command_count_;
+  list_end_wait_due_ = false;
 }
 
 void GalvoListWriter::endList(bool closing_block) {
@@ -210,6 +218,7 @@ void GalvoListWriter::endList(bool closing_block) {
     // Nothing was ever emitted: no prologue, so no epilogue either.
     return;
   }
+  writeListEndWait();
   if (closing_block && block_laser_enabled_) {
     // The block's one DISABLE_LASER. Between lists the MO stays on.
     emit(GalvoOp::DISABLE_LASER, {0});
@@ -362,6 +371,8 @@ void GalvoListWriter::markTo(const QPointF& p) {
   list_time_ms_ += dist * params_.wobble_k / params_.mark_speed_mm_s * 1000 +
                    params_.laser_delay_ms();
   block_distance_mm_ += dist;
+  // The tube has just been on, as far as a run of dots after it is concerned.
+  deficit_.pulses(1, 0);
 }
 
 void GalvoListWriter::returnToCentre() {
@@ -369,6 +380,8 @@ void GalvoListWriter::returnToCentre() {
     return;
   }
   closeDotRecord();
+  // The wait belongs on the last dot, not after the jump away from it.
+  writeListEndWait();
   // jumpTo opens the list if it has only been armed, so a block that engraved
   // nothing still parks the mirrors rather than leaving them where the previous
   // block put them.
@@ -447,7 +460,8 @@ int GalvoListWriter::remainingListCapacity() const {
 
 void GalvoListWriter::beginDotRun(const QPointF& base_mm,
                                   const QPointF& step_mm,
-                                  double dwell_us) {
+                                  double dwell_us,
+                                  bool image_dots) {
   if (run_open_) {
     qWarning() << "GalvoListWriter::beginDotRun() while a run is open";
     endDotRun();
@@ -462,11 +476,13 @@ void GalvoListWriter::beginDotRun(const QPointF& base_mm,
   run_step_ = step_mm;
   run_step_len_ = len;
   run_dwell_us_ = dwell_us;
+  run_image_dots_ = image_dots;
+  run_sites_.clear();
   // Two reasons to break a record on a long gap, and the shorter one wins. The
   // delay limit is the one that matters for correctness: below it the jump delay
   // is affine in distance, which is what lets a record's time be computed from
   // its header alone. The ceiling is only about size.
-  const int by_delay = int(std::floor(GalvoParams::kJumpDelayLimitMm / len));
+  const int by_delay = int(std::floor(params_.jump_delay_limit_mm / len));
   run_max_zero_gap_ = qMax(1, qMin(by_delay, kPackedDotGapCeiling));
   run_max_sites_ =
       correcting()
@@ -553,9 +569,23 @@ void GalvoListWriter::dotAt(int site) {
   if (clip_rect_.isValid() && !clip_rect_.contains(p)) {
     return;
   }
+  if (handlingRuns()) {
+    // Held back: a run's warm-up pulses land on its own dots, so nothing of it
+    // can be written before all of it is known.
+    if (!run_sites_.empty() && site <= run_sites_.back()) {
+      qWarning() << "GalvoListWriter::dotAt() site" << site << "is not ahead of"
+                 << run_sites_.back();
+      return;
+    }
+    run_sites_.push_back(site);
+    return;
+  }
   cur_ = p;
   cur_valid_ = true;
+  packDot(site, p);
+}
 
+void GalvoListWriter::packDot(int site, const QPointF& p) {
   if (rec_open_) {
     const bool full = rec_budget_ > 0 && rec_dots_ >= rec_budget_;
     const bool too_long = site - rec_origin_site_ >= run_max_sites_;
@@ -588,10 +618,142 @@ void GalvoListWriter::dotAt(int site) {
     emitted_valid_ = true;
   }
   list_time_ms_ += run_dwell_us_ / 1000.0;
+  if (run_image_dots_) {
+    list_end_wait_due_ = true;
+  }
 }
 
 void GalvoListWriter::endDotRun() {
+  flushDotRuns();
   closeDotRecord();
   splitIfFull();
   run_open_ = false;
+}
+
+void GalvoListWriter::writeListEndWait() {
+  if (!list_end_wait_due_) {
+    return;
+  }
+  list_end_wait_due_ = false;
+  if (params_.list_end_wait_us <= 0 || !list_open_) {
+    return;
+  }
+  emit(GalvoOp::LONG_DELAY, {params_.list_end_wait_us});
+  list_time_ms_ += params_.list_end_wait_us / 1000;
+  deficit_.wait(params_.list_end_wait_us);
+}
+
+void GalvoListWriter::jumpForDot(const QPointF& p) {
+  const double dist = emitted_valid_ ? QLineF(emitted_, p).length() : 0;
+  const QPointF local = toField(p);
+  emit(GalvoOp::JUMP_ABS, {local.x(), local.y()});
+  // §14, as jumpTo() charges it.
+  const double ms =
+      dist / params_.jump_speed_mm_s * 1000 + params_.jump_delay_ms(dist);
+  list_time_ms_ += ms;
+  block_distance_mm_ += dist;
+  emitted_ = p;
+  emitted_valid_ = true;
+  cur_ = p;
+  cur_valid_ = true;
+  // The off delay is the tube's idle time too, though §14 does not charge it.
+  deficit_.jump(ms * 1000, dist > 1.5 * run_step_len_,
+                params_.laser_off_delay_us);
+}
+
+void GalvoListWriter::writeDot(const QPointF& p, double us) {
+  jumpForDot(p);
+  emit(GalvoOp::LASER_ON, {us});
+  list_time_ms_ += us / 1000;
+  deficit_.pulse(us);
+  list_end_wait_due_ = true;
+}
+
+void GalvoListWriter::flushDotRuns() {
+  if (run_sites_.empty()) {
+    return;
+  }
+  std::vector<int> sites;
+  sites.swap(run_sites_);
+  if (!in_block_) {
+    return;
+  }
+  for (const std::pair<int, int>& run : GalvoDotRuns::splitRuns(
+           sites, run_step_len_, params_.dot_runs.run_gap_mm)) {
+    writeHandledRun(sites.data() + run.first, run.second - run.first);
+  }
+}
+
+void GalvoListWriter::writeHandledRun(const int* sites, int n) {
+  // The fewest fired dots worth a packed record; under it they are written one
+  // by one, as the machine tests did (itemfour.py, PACK_BODY).
+  constexpr int kPackedBodyMinDots = 6;
+  const GalvoDotRuns::Settings& s = params_.dot_runs;
+  const double dwell_us = run_dwell_us_;
+  auto at = [&](int i) {
+    return run_base_ +
+           QPointF(sites[i] * run_step_.x(), sites[i] * run_step_.y());
+  };
+  closeDotRecord();
+  ensureListOpen();
+  if (max_commands_per_list_ > 0) {
+    // A list is never split inside a run: what the run can come to at most is
+    // counted first, and a list it will not fit is closed before it starts.
+    // The next list's first run owes the cap, hence the most warm-up pulses.
+    // A run no list can hold is left to split where it fills one.
+    const int need = 2 * (s.maxWarmup(dwell_us) + n) + 1;
+    if (remainingListCapacity() < need &&
+        list_command_count_ > list_prologue_commands_ &&
+        need <= max_commands_per_list_ - list_prologue_commands_) {
+      endList();
+      beginList();
+      openList();
+    }
+  }
+
+  // The start: what the tube is owed after the time it has been idle, fired on
+  // the run's own dots.
+  const QPointF first = at(0);
+  const double approach_mm =
+      emitted_valid_ ? QLineF(emitted_, first).length() : 0;
+  const double approach_us =
+      approach_mm / params_.jump_speed_mm_s * 1e6 +
+      params_.jump_delay_ms(approach_mm) * 1000;
+  const int warmup = deficit_.startRun(
+      s, emitted_valid_, approach_us, approach_mm > 1.5 * run_step_len_,
+      params_.laser_off_delay_us, dwell_us);
+  for (int index : GalvoDotRuns::pingpong(n, warmup)) {
+    writeDot(at(index), dwell_us);
+  }
+
+  // The run itself, up to where its end handling takes over.
+  const GalvoDotRuns::RunEnd end =
+      GalvoDotRuns::planEnd(s, n, dwell_us, params_.laser_off_delay_us);
+  if (end.fired >= kPackedBodyMinDots) {
+    for (int i = 0; i < end.fired; i++) {
+      const QPointF p = at(i);
+      cur_ = p;
+      cur_valid_ = true;
+      packDot(sites[i], p);
+    }
+    closeDotRecord();
+    deficit_.pulses(end.fired, dwell_us);
+  } else {
+    for (int i = 0; i < end.fired; i++) {
+      writeDot(at(i), dwell_us);
+    }
+  }
+  // The end: a long run's last dots are left to the afterglow, a short one
+  // waits it out where it stands.
+  for (int i = end.fired; i < n; i++) {
+    jumpForDot(at(i));
+    emit(GalvoOp::LONG_DELAY, {GalvoDotRuns::kVisitUs});
+    list_time_ms_ += GalvoDotRuns::kVisitUs / 1000;
+    deficit_.wait(GalvoDotRuns::kVisitUs);
+  }
+  if (end.hold_us > 0) {
+    emit(GalvoOp::LONG_DELAY, {end.hold_us});
+    list_time_ms_ += end.hold_us / 1000;
+    deficit_.wait(end.hold_us);
+  }
 }

@@ -177,6 +177,9 @@ struct Config {
   // Split a list once it reaches this many records; 0 leaves lists whole. The
   // protocol sets no upper bound (§19.7).
   int galvo_max_list_commands = 0;
+  // galvo_jump_delay_* was sent: the window in galvo_params is not the card's
+  // own and goes into the job's metadata for the player (GALVO_OPTICS).
+  bool galvo_jump_delay_set = false;
   // Walk every row of blocks left to right, from a park a column left of the
   // batch, so each park is reached moving +X and the gantry's backlash lands the
   // same way every time. Off runs the rows as a serpentine, which saves the fly
