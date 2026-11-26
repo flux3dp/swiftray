@@ -9,6 +9,7 @@
 #include "toolpath-utils.h"
 #include "toolpath-exporter-constants.h"
 #include "toolpath_exporter/factories/base-factory.h"
+#include "toolpath_exporter/factories/galvo-tone-curve.h"
 #include "toolpath_exporter/factories/laser-path-filled.h"
 #include "toolpath_exporter/factories/laser-raster-galvo.h"
 #include "toolpath_exporter/factories/laser-path.h"
@@ -137,6 +138,12 @@ struct Config {
   // alone.
   double galvo_tone_min = 0;
   double galvo_tone_max = 1;
+  // What the darkness t above is, before that remap: a table from grey to dot
+  // density (GalvoToneCurve), since density is not darkness on a CO2 tube --
+  // or "linear", t = 1 - grey / 255, which is what it was before the table.
+  // The default is the table the machine tests used. A Mopa layer is linear
+  // whatever this says: the table was measured on the CO2 head.
+  GalvoToneCurve galvo_tone_curve = GalvoToneCurve::measured();
   // A gradient image's pixel at or above this (0 black .. 255 white) is cleared
   // to white before the remap, so near-white speckle lays no dots -- the remap's
   // floor would otherwise lift it into view. 255 only touches pure white.
@@ -453,6 +460,8 @@ class ToolpathExporterFcode : public QObject {
   void clearWhite(QImage* src, QRect dirty_area);
   void clearTransparent(QImage* src);
   void remapTone(QImage* src, double lo, double hi);
+  void applyToneCurve(QImage* src, const GalvoToneCurve& curve, double lo,
+                      double hi);
   void dilateBinaryBitmap(QImage* src);
   void texturizeLaserImage(QImage* src, bool redither);
   // Move related functions

@@ -354,6 +354,19 @@ void ToolpathExporterFcode::parseParam(const QJsonObject& param) {
                param["galvo_tone_max"].toDouble(config_.galvo_tone_max), 1.0);
     config_.galvo_threshold =
         qBound(1, param["galvo_threshold"].toInt(config_.galvo_threshold), 255);
+    // Grey -> dot density for a dithered image, "grey:density,..." or
+    // "linear". Unsent, or sent and not a table, it is the measured one.
+    if (param.contains("galvo_tone_curve")) {
+      const QString curve = param["galvo_tone_curve"].toString();
+      if (!param["galvo_tone_curve"].isString() ||
+          !GalvoToneCurve::parse(curve, &config_.galvo_tone_curve)) {
+        qWarning() << "[Export] galvo_tone_curve" << param["galvo_tone_curve"]
+                   << "is not \"linear\" or a list of grey:density points "
+                      "(grey 0..255 ascending, density 0..1) -- using the "
+                      "default table";
+        config_.galvo_tone_curve = GalvoToneCurve::measured();
+      }
+    }
     const QString dither = param["galvo_dither"].toString();
     if (dither == "fs") {
       config_.galvo_dither_blue_noise = false;
@@ -2866,14 +2879,23 @@ void ToolpathExporterFcode::convertBitmap(const BitmapShape* bmp) {
       // Tone becomes dot density, the way the gcode path does it: dither to one
       // bit, then one dot per surviving pixel. Three steps, in this order:
       // the threshold clears near-white speckle while it is still near white,
-      // the remap then moves what is left, and the dither spreads the result.
+      // the tone curve and the remap then move what is left, and the dither
+      // spreads the result.
       applyThreshold(&image, config_.galvo_threshold);
       writeGalvoDebugBitmap(image, "2-threshold");
       // What is blank in the picture, kept for the seams and for the wait
-      // before a jump across a blank. The remap leaves white white, so this
-      // is taken before it only to be the picture rather than its remap.
+      // before a jump across a blank. The curve and the remap leave white
+      // white, so this is taken before them only to be the picture rather
+      // than what they make of it.
       const QImage source = image.convertToFormat(QImage::Format_Grayscale8);
-      remapTone(&image, config_.galvo_tone_min, config_.galvo_tone_max);
+      // A Mopa layer keeps the linear tone, as it keeps out of the handling
+      // of dot runs (applyGalvoLayerParams): the table was measured on the
+      // CO2 tube.
+      applyToneCurve(&image,
+                     layer_module_ == LayerModule::GALVO_MOPA
+                         ? GalvoToneCurve::linear()
+                         : config_.galvo_tone_curve,
+                     config_.galvo_tone_min, config_.galvo_tone_max);
       writeGalvoDebugBitmap(image, "3-remapped");
       texturizeLaserImage(&image, false);
       if (config_.galvo_dither_blue_noise) {
@@ -3036,6 +3058,42 @@ void ToolpathExporterFcode::remapTone(QImage* src, double lo, double hi) {
       if (gray >= WHITE_PIXEL) continue;
       const double t = lo + (hi - lo) * (1.0 - gray / 255.0);
       const int out = qBound(0, int(std::lround(255.0 * (1.0 - t))), 255);
+      ptr[x] = qRgba(out, out, out, 255);
+    }
+  }
+}
+
+/**
+ * Where each grey lands as dot density, in place: a pixel's darkness becomes
+ * curve.density(grey), and that is then remapped to lo + (hi - lo) * t as
+ * remapTone() does -- in one step, so the result is rounded onto the image's
+ * 256 levels once. White stays white whatever the table says of grey 255. A
+ * linear curve is remapTone() and nothing else.
+ */
+void ToolpathExporterFcode::applyToneCurve(QImage* src,
+                                           const GalvoToneCurve& curve,
+                                           double lo, double hi) {
+  Q_ASSERT_X(src->format() == QImage::Format_ARGB32, "ToolpathExporterFcode",
+             "Input image for applyToneCurve() must be Format_ARGB32");
+  if (curve.isLinear()) {
+    remapTone(src, lo, hi);
+    return;
+  }
+  const bool remap = !(lo <= 0 && hi >= 1);
+  int table[256];
+  for (int gray = 0; gray < 256; gray++) {
+    double t = curve.density(gray);
+    if (remap) {
+      t = lo + (hi - lo) * t;
+    }
+    table[gray] = qBound(0, int(std::lround(255.0 * (1.0 - t))), 255);
+  }
+  for (int y = 0; y < src->height(); ++y) {
+    QRgb* ptr = (QRgb*)src->scanLine(y);
+    for (int x = 0; x < src->width(); ++x) {
+      const int gray = qGray(ptr[x]);
+      if (gray >= WHITE_PIXEL) continue;
+      const int out = table[gray];
       ptr[x] = qRgba(out, out, out, 255);
     }
   }

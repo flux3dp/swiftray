@@ -11,6 +11,7 @@ target_sources(Swiftray PRIVATE
   factories/laser-path-filled.cpp
   factories/laser-path.cpp
   factories/galvo-kpass-seams.cpp
+  factories/galvo-tone-curve.cpp
   factories/laser-raster-galvo.cpp
   factories/laser.cpp
   factories/printer-4c.cpp
