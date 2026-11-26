@@ -267,16 +267,21 @@ inline Picture horizontalStripPicture() {
 
 }  // namespace galvo_kpass_test
 
-TEST(GalvoKpassSeamsTest, HorizontalCheapestPathIsOffByDefault) {
+TEST(GalvoKpassSeamsTest, HorizontalCheapestPathIsOnByDefaultAndOffIsTheWalk) {
   using namespace galvo_kpass_test;
   const Picture pic = horizontalStripPicture();
-  const auto seams = GalvoKpassSeams::build({}, lattice90(), pic.images());
+  EXPECT_TRUE(GalvoKpassSeams::build({}, lattice90(), pic.images())->horizontalMinCost());
+  // switched off, the seam is the walk it has always been
+  GalvoKpassSeams::Params off;
+  off.hseam_min_cost = false;
+  const auto seams = GalvoKpassSeams::build(off, lattice90(), pic.images());
   EXPECT_FALSE(seams->horizontalMinCost());
   EXPECT_EQ(seams->usedHRange(), 0);
   // a tile is handed rows no further than the walk and half the spread
   EXPECT_NEAR(seams->reachY(), 1 + 1 + 1 / kPpm, 1e-12);
   // the range means nothing while it is off
   GalvoKpassSeams::Params ranged;
+  ranged.hseam_min_cost = false;
   ranged.hseam_min_cost_range = 3;
   const auto same = GalvoKpassSeams::build(ranged, lattice90(), pic.images());
   // the walk as it has always been: the blank strip does not move it, the
@@ -368,7 +373,9 @@ TEST(GalvoKpassSeamsTest, HorizontalCheapestPathStaysWithinItsRange) {
 TEST(GalvoKpassSeamsTest, HorizontalCheapestPathFindsABlankStripAndClosesTheOffsets) {
   using namespace galvo_kpass_test;
   const Picture pic = horizontalStripPicture();
-  const auto walk = GalvoKpassSeams::build({}, lattice90(), pic.images());
+  GalvoKpassSeams::Params walking;
+  walking.hseam_min_cost = false;
+  const auto walk = GalvoKpassSeams::build(walking, lattice90(), pic.images());
   GalvoKpassSeams::Params params;
   params.hseam_min_cost = true;
   const auto seams = GalvoKpassSeams::build(params, lattice90(), pic.images());

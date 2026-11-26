@@ -54,9 +54,10 @@ class GalvoKpassSeams {
     /**
      * Horizontal seams do too. Their walk is small, so the path gets a range
      * of its own: mm either side of the lattice edge, the walk being only what
-     * it is pulled to. Off until it has been run on a machine.
+     * it is pulled to. On by default since test131 / 132 (2026-11-26) ran it
+     * on the machine.
      */
-    bool hseam_min_cost = false;
+    bool hseam_min_cost = true;
     double hseam_min_cost_range = 6;
   };
 
