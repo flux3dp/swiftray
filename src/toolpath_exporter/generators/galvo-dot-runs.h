@@ -36,11 +36,10 @@ struct Settings {
   int end_skip_min_run = 20;
   /**
    * How long the beam stands on a dot it only visits, us; 0 for the dot's own
-   * dwell, so a visited dot keeps a fired dot's rhythm (the card adds its jump
-   * delay to both). The machine tests up to test130 stood 40 us whatever the
-   * dwell, a number nobody chose with care.
+   * dwell. 80 is what test132 ran (2026-11-26, 80 us dots) and the user chose
+   * over the 40 us of the tests before it; the card adds its jump delay on top.
    */
-  double end_skip_visit_us = 0;
+  double end_skip_visit_us = 80;
   /**
    * A shorter run holds on its last dot until the gate has been closed this
    * many dwells; the laser off delay is part of that time already.

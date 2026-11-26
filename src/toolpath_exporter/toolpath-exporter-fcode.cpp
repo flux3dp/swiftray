@@ -534,7 +534,7 @@ void ToolpathExporterFcode::parseParam(const QJsonObject& param) {
         qMax(0, param["galvo_end_skip_dots"].toInt(runs.end_skip_dots));
     runs.end_skip_min_run =
         qMax(1, param["galvo_end_skip_min_run"].toInt(runs.end_skip_min_run));
-    // 0 = the dot's own dwell.
+    // us; 0 = the dot's own dwell.
     runs.end_skip_visit_us = qMax(
         0.0, param["galvo_end_skip_visit"].toDouble(runs.end_skip_visit_us));
     runs.short_run_off_factor = qMax(

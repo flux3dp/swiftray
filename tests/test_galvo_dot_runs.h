@@ -204,12 +204,14 @@ TEST(GalvoDotRuns, LongRunsVisitTheirLastDotsShortOnesHold) {
   EXPECT_EQ(end.fired, 22);
   EXPECT_EQ(end.visited, 3);
   EXPECT_NEAR(end.hold_us, 0, 1e-9);
-  // A visited dot is stood on as long as a fired one, unless told otherwise.
+  // A visited dot is stood on 80 us whatever the dwell; 0 asks for the dwell itself.
   EXPECT_NEAR(end.visit_us, 80, 1e-9);
-  EXPECT_NEAR(GalvoDotRuns::planEnd(s, 25, 60, 200).visit_us, 60, 1e-9);
+  EXPECT_NEAR(GalvoDotRuns::planEnd(s, 25, 60, 200).visit_us, 80, 1e-9);
   s.end_skip_visit_us = 40;
   EXPECT_NEAR(GalvoDotRuns::planEnd(s, 25, 80, 200).visit_us, 40, 1e-9);
   s.end_skip_visit_us = 0;
+  EXPECT_NEAR(GalvoDotRuns::planEnd(s, 25, 60, 200).visit_us, 60, 1e-9);
+  s.end_skip_visit_us = 80;
   end = GalvoDotRuns::planEnd(s, 20, 80, 200);  // 20 dots is long
   EXPECT_EQ(end.visited, 3);
   end = GalvoDotRuns::planEnd(s, 19, 80, 200);
