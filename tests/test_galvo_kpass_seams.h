@@ -325,7 +325,9 @@ TEST(GalvoKpassSeamsTest, HorizontalCheapestPathStaysWithinItsRange) {
   EXPECT_TRUE(seams->horizontalMinCost());
   EXPECT_NEAR(seams->usedHRange(), 6, 1e-9);
   EXPECT_NEAR(seams->usedHWalk(), 1, 1e-9);  // still what the path is pulled to
-  EXPECT_NEAR(seams->reachY(), 6 + 1 + 1 / kPpm, 1e-12);
+  // over ink the range and half the spread; with nothing beyond it the path
+  // may go as far as the field reaches past a tile, 10 mm here
+  EXPECT_NEAR(seams->reachY(), 10 + 1 / kPpm, 1e-12);
   double furthest = 0;
   for (int px = pic.rect.left(); px <= pic.rect.right(); px++) {
     const double mid = (seams->horizontalCut(0, px, 0) + seams->horizontalCut(0, px, 3)) / 2;
@@ -507,5 +509,71 @@ TEST(GalvoKpassSeamsTest, APathReachesABlankStripPastItsRangeAndStaysInTheField)
   }
   EXPECT_EQ(outside, 0);
   EXPECT_LT(middle * 20, total);  // under 5 %
+}
+
+// --- out to the field's edge, but only with nothing beyond the path ---------
+
+namespace galvo_kpass_test {
+/** Ink from the left up to `ends` mm past the seam at x 315, and `beyond(x)`. */
+inline Picture pastTheSeam(double ends, const std::function<bool(double)>& beyond) {
+  return makePicture(QRectF(230, 140, 150, 170), [=](double x, double y) {
+    (void)y;
+    return x < 315 + ends || beyond(x) ? 0.5 : 0.0;
+  });
+}
+inline long dotsOwnedBy(const GalvoKpassSeams& seams, const Picture& pic, int want_col) {
+  long n = 0;
+  for (int y = 0; y < pic.rect.height(); y++) {
+    const uchar* line = pic.dots.constScanLine(y);
+    for (int x = 0; x < pic.rect.width(); x++) {
+      if (line[x] == 255) continue;
+      int col, row;
+      seams.owner(pic.rect.left() + x, pic.rect.top() + y, &col, &row);
+      n += col == want_col;
+    }
+  }
+  return n;
+}
+}  // namespace galvo_kpass_test
+
+TEST(GalvoKpassSeamsTest, WithNothingBeyondThePathGoesToTheFieldsEdge) {
+  using namespace galvo_kpass_test;
+  // The picture ends 7 mm past the seam: further than the 6 mm asked, inside
+  // the 10 mm the field reaches. Nothing lies beyond, so the neighbour on the
+  // left has all of it and the tile on the right is left nothing.
+  const Picture pic = pastTheSeam(7, [](double) { return false; });
+  const auto seams = GalvoKpassSeams::build({}, lattice90(), pic.images());
+  EXPECT_NEAR(seams->usedVBlankRange(), 6, 1e-9);  // what was asked, unchanged
+  EXPECT_EQ(dotsOwnedBy(*seams, pic, 4), 0);
+  for (int mm = 160; mm <= 290; mm += 26) {
+    const int row = qRound(mm * kPpm);
+    const double first = seams->verticalCut(0, row, 0);
+    EXPECT_GT(first, 322.0);        // past the last of the ink
+    EXPECT_LE(first, 325 + 1e-6);   // inside the left tile's field
+    for (int p = 1; p < 4; p++) {
+      EXPECT_NEAR(seams->verticalCut(0, row + p, p), first, 1e-4);
+    }
+  }
+}
+
+TEST(GalvoKpassSeamsTest, WithInkBeyondThePathKeepsToWhatWasAsked) {
+  using namespace galvo_kpass_test;
+  // The same, but something else lies further out (from 12 mm past the seam):
+  // the blank between is past the asked 6 mm and has ink on both sides, so the
+  // path does not go there.
+  const Picture pic = pastTheSeam(7, [](double x) { return x >= 327; });
+  const auto seams = GalvoKpassSeams::build({}, lattice90(), pic.images());
+  for (int mm = 150; mm <= 300; mm += 10) {
+    const int row = qRound(mm * kPpm);
+    for (int p = 0; p < 4; p++) {
+      const double cut = seams->verticalCut(0, row + p, p);
+      EXPECT_LE(cut, 315 + 6 + 3.75 + 1e-6);   // asked walk and half the spread
+      EXPECT_GE(cut, 315 - 6 - 3.75 - 1e-6);
+    }
+    // the path itself (the middle of the four cuts) within the asked walk
+    const double mid = (seams->verticalCut(0, row, 0) + seams->verticalCut(0, row + 3, 3)) / 2;
+    EXPECT_LE(std::abs(mid - 315), 6 + 1e-6);
+  }
+  EXPECT_GT(dotsOwnedBy(*seams, pic, 4), 0);
 }
 

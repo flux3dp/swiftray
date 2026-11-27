@@ -130,7 +130,9 @@ class GalvoKpassSeams {
    * How far a seam on the cheapest path may stray where it runs in a blank
    * strip: there the K cuts close up, so the spread need not fit beside the
    * path and it has the whole of what the field reaches past a tile, up to
-   * what was asked. Never less than the range it has over ink.
+   * what was asked. Never less than the range it has over ink. (Past that,
+   * out to the field's edge, only where nothing at all lies beyond the
+   * path on that side.)
    */
   double usedVBlankRange() const { return vwide_; }
   double usedHBlankRange() const { return hwide_; }
@@ -158,6 +160,8 @@ class GalvoKpassSeams {
   void minCostPath(Seam* seam, bool horizontal, const QVector<Image>& images);
   int countInked(const QVector<Image>& images, bool horizontal, int along_px,
                  int from_px, int to_px) const;
+  int outermostInk(const QVector<Image>& images, bool horizontal,
+                   int along_px, int line_px, int side, int reach_px) const;
   void ownerUnmapped(int px, int py, int* col, int* row) const;
 
   Lattice lattice_;

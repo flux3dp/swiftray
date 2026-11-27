@@ -192,14 +192,21 @@ std::shared_ptr<const GalvoKpassSeams> GalvoKpassSeams::build(
   }
   // A pixel more than the geometry says, for the rounding of a cut onto sites.
   s.reach_x_ = vertical > 0
-                   ? qMax(s.vwalk_ + s.vspread_ / 2, s.vwide_) +
+                   ? qMax(s.vwalk_ + s.vspread_ / 2,
+                          s.vwide_ > 0
+                              ? qMax(s.vwide_, lattice.half_field -
+                                                   lattice.step.width() / 2)
+                              : 0.0) +
                          1 / lattice.px_per_mm_x
                    : 0;
   // A horizontal seam on the cheapest path strays as far as its range, or as
   // far as the walk where the path was not worth seeking.
   s.reach_y_ = horizontal > 0
                    ? qMax(qMax(s.hwalk_, s.hrange_) + s.hspread_ / 2,
-                          s.hwide_) +
+                          s.hwide_ > 0
+                              ? qMax(s.hwide_, lattice.half_field -
+                                                   lattice.step.height() / 2)
+                              : 0.0) +
                          1 / lattice.px_per_mm_y
                    : 0;
 
@@ -380,6 +387,51 @@ std::shared_ptr<const GalvoKpassSeams> GalvoKpassSeams::build(
   return seams;
 }
 
+int GalvoKpassSeams::outermostInk(const QVector<Image>& images,
+                                  bool horizontal, int along_px, int line_px,
+                                  int side, int reach_px) const {
+  // pixels from `line_px` to the furthest inked one on that side of it, within
+  // `reach_px`; 0 for none
+  int furthest = 0;
+  for (const Image& image : images) {
+    if (!image.source) {
+      continue;
+    }
+    const QRect& r = image.rect;
+    if (horizontal ? (along_px < r.left() || along_px > r.right())
+                   : (along_px < r.top() || along_px > r.bottom())) {
+      continue;
+    }
+    const int first = horizontal ? r.top() : r.left();
+    const int last = horizontal ? r.bottom() : r.right();
+    const uchar* line =
+        horizontal ? nullptr : image.source->constScanLine(along_px - r.top());
+    auto inked = [&](int px) {
+      return horizontal ? image.source->constScanLine(px - r.top())
+                                  [along_px - r.left()] != 255
+                        : line[px - r.left()] != 255;
+    };
+    if (side > 0) {
+      for (int px = qMin(last, line_px + reach_px); px >= qMax(first, line_px);
+           px--) {
+        if (inked(px)) {
+          furthest = qMax(furthest, px - line_px + 1);
+          break;
+        }
+      }
+    } else {
+      for (int px = qMax(first, line_px - reach_px); px < qMin(last + 1, line_px);
+           px++) {
+        if (inked(px)) {
+          furthest = qMax(furthest, line_px - px);
+          break;
+        }
+      }
+    }
+  }
+  return furthest;
+}
+
 int GalvoKpassSeams::countInked(const QVector<Image>& images, bool horizontal,
                                 int along_px, int from_px, int to_px) const {
   int count = 0;
@@ -441,9 +493,14 @@ void GalvoKpassSeams::minCostPath(Seam* seam_to_route, bool horizontal,
   // Further than that only inside a blank strip, where the cuts close up
   // and the spread takes no room: up to what the field reaches past a tile.
   const double wide = qMax(range, horizontal ? hwide_ : vwide_);
-  const double margin =
-      lattice_.half_field -
-      (horizontal ? lattice_.step.height() : lattice_.step.width()) / 2;
+  const double step =
+      horizontal ? lattice_.step.height() : lattice_.step.width();
+  const double margin = lattice_.half_field - step / 2;
+  // And past what was asked, as far as the field reaches, only where nothing
+  // at all lies beyond the path on that side: the tile over there would get
+  // nothing from that row anyway, so the neighbour may as well have the lot.
+  // With ink on both sides of it the path keeps to the asked range.
+  const double edge = qMax(wide, margin);
   // Cells of whole pixels, as near the nominal size as the grid allows.
   const int cell_across = qMax(1, qRound(kCostCellMm * pp_across));
   const int cell_along = qMax(1, qRound(kCostCellMm * pp_along));
@@ -454,7 +511,7 @@ void GalvoKpassSeams::minCostPath(Seam* seam_to_route, bool horizontal,
     return;
   }
   const double half = spread / 2;
-  const int nb = qRound(wide / cw);  // cells the path may stray, each side
+  const int nb = qRound(edge / cw);  // cells the path may stray, each side
   const int nh = qRound(half / cw);   // cells the offsets reach, each side
   if (nb < 1) {
     return;
@@ -499,6 +556,23 @@ void GalvoKpassSeams::minCostPath(Seam* seam_to_route, bool horizontal,
   for (float& v : coarse) {
     v /= cell_area;
   }
+  // The outermost ink each side of the nominal line, per row of cells, looking
+  // as far as the neighbouring tile goes: mm from the line, 0 where there is
+  // none on that side.
+  QVector<float> ink_hi(hc, 0.0f), ink_lo(hc, 0.0f);
+  if (edge > wide + kEpsilon) {
+    const int reach_px = qRound(step * pp_across);
+    for (int r = 0; r < hc; r++) {
+      int hi = 0, lo = 0;
+      for (int d = 0; d < cell_along; d++) {
+        const int along = along0 + r * cell_along + d;
+        hi = qMax(hi, outermostInk(images, horizontal, along, i0, +1, reach_px));
+        lo = qMax(lo, outermostInk(images, horizontal, along, i0, -1, reach_px));
+      }
+      ink_hi[r] = float(hi / pp_across);
+      ink_lo[r] = float(lo / pp_across);
+    }
+  }
 
   // The walk, at the middle of each row of cells: what the path is pulled to.
   // (A "row" from here on is a step along the seam, whichever way it runs.)
@@ -537,8 +611,14 @@ void GalvoKpassSeams::minCostPath(Seam* seam_to_route, bool horizontal,
       // over a ramp, and the path is brought back inside what they leave it
       // afterwards -- so that is dear rather than barred: worth it for a long
       // strip, not for a short one.
-      const double over =
-          std::abs(offset) > range + kEpsilon && !in_blank ? kCostOverRange : 0;
+      // Past what was asked, the same holds unless nothing lies beyond.
+      const bool nothing_beyond =
+          offset > 0 ? offset - kBlankStripMm / 2 >= ink_hi[r]
+                     : -offset - kBlankStripMm / 2 >= ink_lo[r];
+      const bool at_home = std::abs(offset) <= range + kEpsilon ||
+                           (std::abs(offset) <= wide + kEpsilon && in_blank) ||
+                           (in_blank && nothing_beyond);
+      const double over = at_home ? 0 : kCostOverRange;
       cost[r * n + k] =
           float(band + over +
                 kCostPull * std::abs(offset - walk[r]) /
@@ -603,8 +683,8 @@ void GalvoKpassSeams::minCostPath(Seam* seam_to_route, bool horizontal,
                         centre + half_width);
     };
     double at =
-        qBound(-wide,
-               interpolate(smooth, cell_along / 2.0, cell_along, j), wide);
+        qBound(-edge,
+               interpolate(smooth, cell_along / 2.0, cell_along, j), edge);
     const int i = cut_px(at);
     if (ink(i, half_strip_px) > 0) {
       // Smoothing has pushed the path out of a strip too narrow to be
@@ -618,7 +698,9 @@ void GalvoKpassSeams::minCostPath(Seam* seam_to_route, bool horizontal,
     seam.path[j] = float(at);
     const int ia = cut_px(at);
     in_strip[j] = ink(ia, half_strip_px) == 0;
-    needs[j] = ink(ia, half_spread_px) > 0;
+    // Past the range it has over ink the path has no room for the spread at
+    // all, ink near or not: the cuts close up there.
+    needs[j] = ink(ia, half_spread_px) > 0 || std::abs(at) > range + kEpsilon;
   }
 
   // Close the offsets up along every stretch that runs in a blank strip and
@@ -675,11 +757,22 @@ void GalvoKpassSeams::minCostPath(Seam* seam_to_route, bool horizontal,
   // What the path took of the wide range it gives back as the cuts open: no
   // cut may pass what the field reaches. (Nothing to do when the range over
   // ink is all there was: path and spread fit the margin together already.)
-  if (wide > range + kEpsilon) {
+  if (edge > range + kEpsilon) {
+    const int reach_px = qRound(step * pp_across);
     for (int j = 0; j < count; j++) {
-      const double allowed =
-          qMax(range, margin - double(seam.spread[j]) * half);
-      seam.path[j] = float(qBound(-allowed, double(seam.path[j]), allowed));
+      const double at = seam.path[j];
+      double allowed = margin - double(seam.spread[j]) * half;
+      if (std::abs(at) > wide + kEpsilon) {
+        // out past what was asked: only with nothing at all beyond it
+        const int beyond =
+            outermostInk(images, horizontal, along0 + j, i0, at > 0 ? +1 : -1,
+                         reach_px);
+        if (beyond / pp_across > std::abs(at) - kBlankStripMm / 2) {
+          allowed = qMin(allowed, wide);
+        }
+      }
+      allowed = qMax(range, allowed);
+      seam.path[j] = float(qBound(-allowed, at, allowed));
     }
   }
 }
