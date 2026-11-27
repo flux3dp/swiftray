@@ -452,3 +452,60 @@ TEST(GalvoKpassSeamsTest, EveryDotHasOneOwnerWithBothSeamsOnTheCheapestPath) {
     for (long n : row) EXPECT_GT(n, 0);
   }
 }
+
+// --- a blank strip further out than the range the path has over ink ---------
+
+TEST(GalvoKpassSeamsTest, APathReachesABlankStripPastItsRangeAndStaysInTheField) {
+  using namespace galvo_kpass_test;
+  // 3 x 3 tiles of 40 mm in a 50 mm field: 5 mm past a tile, of which the
+  // vertical spread takes 3.75, leaving the path 1.25 over ink. A frame of ink
+  // round the middle tile, blank inside from 3.6 mm past each seam.
+  GalvoKpassSeams::Lattice l;
+  l.step = QSizeF(40, 40);
+  l.min_col = l.min_row = 1;
+  l.max_col = l.max_row = 3;
+  l.half_field = 25;
+  l.px_per_mm_x = l.px_per_mm_y = kPpm;
+  const Picture pic = makePicture(QRectF(48, 52, 62, 62), [](double x, double y) {
+    const bool outer = x >= 48.65 && x < 109.4 && y >= 51.9 && y < 113.7;
+    const bool hole = x >= 63.6 && x < 97.4 && y >= 63.0 && y < 97.4;
+    return outer && !hole ? 0.6 : 0.0;
+  });
+  const auto seams = GalvoKpassSeams::build({}, l, pic.images());
+  EXPECT_NEAR(seams->usedVWalk(), 1.25, 1e-9);        // over ink, as before
+  EXPECT_NEAR(seams->usedVBlankRange(), 5, 1e-9);     // in a blank strip
+  // Beside the hole the left seam sits in it, all four cuts on one line, past
+  // the frame's inner edge (x 63.6) and inside what the left tile reaches (65).
+  for (int mm = 70; mm <= 90; mm += 5) {
+    const int row = qRound(mm * kPpm);
+    const double first = seams->verticalCut(0, row, 0);
+    for (int p = 1; p < 4; p++) {
+      EXPECT_NEAR(seams->verticalCut(0, row + p, p), first, 1e-4);
+    }
+    EXPECT_GT(first, 63.6);
+    EXPECT_LE(first, 65 + 1e-6);
+    // ... and the right seam likewise, on its own side
+    const double right = seams->verticalCut(1, row, 0);
+    EXPECT_LT(right, 97.4);
+    EXPECT_GE(right, 95 - 1e-6);
+  }
+  // Every dot within its tile's field, and the frame's sides wholly their
+  // neighbours': the middle tile is left a small share of the dots.
+  long total = 0, middle = 0, outside = 0;
+  for (int y = 0; y < pic.rect.height(); y++) {
+    const uchar* line = pic.dots.constScanLine(y);
+    for (int x = 0; x < pic.rect.width(); x++) {
+      if (line[x] == 255) continue;
+      const int px = pic.rect.left() + x, py = pic.rect.top() + y;
+      int col, row;
+      seams->owner(px, py, &col, &row);
+      total++;
+      middle += col == 2 && row == 2;
+      const double mx = (px + 0.5) / kPpm, my = (py + 0.5) / kPpm;
+      outside += std::abs(mx - col * 40) > 25 || std::abs(my - row * 40) > 25;
+    }
+  }
+  EXPECT_EQ(outside, 0);
+  EXPECT_LT(middle * 20, total);  // under 5 %
+}
+

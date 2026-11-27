@@ -126,6 +126,14 @@ class GalvoKpassSeams {
   /** Whether the horizontal seams are on the cheapest path, and its range. */
   bool horizontalMinCost() const { return hmin_cost_; }
   double usedHRange() const { return hrange_; }
+  /**
+   * How far a seam on the cheapest path may stray where it runs in a blank
+   * strip: there the K cuts close up, so the spread need not fit beside the
+   * path and it has the whole of what the field reaches past a tile, up to
+   * what was asked. Never less than the range it has over ink.
+   */
+  double usedVBlankRange() const { return vwide_; }
+  double usedHBlankRange() const { return hwide_; }
   /** Rows of all vertical seams whose cut for their pass has a dot beside it. */
   int inkedCutRows() const { return inked_cut_rows_; }
   /** The same for the horizontal seams, a column counting once per pass. */
@@ -157,6 +165,8 @@ class GalvoKpassSeams {
   QVector<bool> up_;
   double vwalk_ = 0, vspread_ = 0, hwalk_ = 0, hspread_ = 0;
   double hrange_ = 0;  // mm; 0 unless the horizontal seams seek a path
+  double vwide_ = 0;   // mm; the path's range inside a blank strip
+  double hwide_ = 0;
   double walk_length_ = 10;
   bool min_cost_ = false;
   bool hmin_cost_ = false;
