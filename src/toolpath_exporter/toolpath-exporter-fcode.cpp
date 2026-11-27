@@ -1300,7 +1300,6 @@ void ToolpathExporterFcode::emitGalvoBlocks(
     bool centre_when_done) {
   GalvoListWriter* galvo = proc.galvo();
   const double half_field = config_.galvo_field_mm / 2;
-  bool anything_emitted = false;
   // The extent of the lattice, which a dithered raster needs: to work out who
   // owns a site it weighs its neighbours too, and a cell at the edge of the
   // lattice has fewer of them.
@@ -1319,7 +1318,6 @@ void ToolpathExporterFcode::emitGalvoBlocks(
   const QRectF travel = galvoHeadTravel();
   for (int i = 0; i < blocks.size(); i++) {
     const GalvoBlock& block = blocks[i];
-    const bool last = i == blocks.size() - 1;
     const QPointF centre = block.park;
     // Park the gantry, then wait for the motion to finish before anything goes
     // to the galvo board. Without the sync the ok is only an ack, not a
@@ -1407,11 +1405,14 @@ void ToolpathExporterFcode::emitGalvoBlocks(
     }
     emit_content();
     galvo->clear_clip_rect();
-    anything_emitted = anything_emitted || galvo->block_started();
-    // Only park the mirrors if there was work to park them after; a layer that
-    // engraves nothing should not open a list just to say so. The last block
-    // may itself be empty, and centring there is what opens it.
-    if (last && centre_when_done && anything_emitted) {
+    // Park the mirrors centred after every block that engraved something, so
+    // they are centred when the last of the galvo work is done whichever block
+    // that turns out to be. It used to be done once, in the last block planned
+    // -- and a planned block can turn out empty (a seam may give all of a
+    // tile's dots to its neighbour), in which case the centring opened its list
+    // and the gantry went there for nothing but that. A block with no work is
+    // not started at all now.
+    if (centre_when_done && galvo->block_started()) {
       galvo->returnToCentre();
     }
     galvo->endBlock();  // closes the last list: DISABLE_LASER + SET_END_OF_LIST(ms)
