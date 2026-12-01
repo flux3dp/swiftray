@@ -425,9 +425,13 @@ void ToolpathExporterFcode::parseParam(const QJsonObject& param) {
         qMax(0.0, param["galvo_hseam_min_cost_range"].toDouble(
                       kpass.hseam_min_cost_range));
     // A band around every cut where a dot goes to either tile at random
-    // (GalvoKpassSeams::Params::blend); 0 is the plain cut. Its curve is the
-    // dot band's own galvo_dot_blend_profile, read above.
-    kpass.blend = qMax(0.0, param["galvo_kpass_blend"].toDouble(kpass.blend));
+    // (GalvoKpassSeams::Params::vseam_blend / hseam_blend), a width per seam
+    // direction; 0 is the plain cut. Its curve is the dot band's own
+    // galvo_dot_blend_profile, read above.
+    kpass.vseam_blend =
+        qMax(0.0, param["galvo_vseam_blend"].toDouble(kpass.vseam_blend));
+    kpass.hseam_blend =
+        qMax(0.0, param["galvo_hseam_blend"].toDouble(kpass.hseam_blend));
     kpass.blend_curve = to_blend_curve(config_.galvo_dot_blend_profile);
     config_.galvo_pass_pause =
         qMax(0.0, param["galvo_pass_pause"].toDouble(0));
@@ -3328,9 +3332,11 @@ void ToolpathExporterFcode::writeGalvoSeamsImage(
                    : QString("walk +/- %1 mm")
                          .arg(used(seams->usedHWalk(), asked.hseam_walk)))
           .arg(used(seams->usedHSpread(), asked.hseam_spread)) +
-          (seams->blend() > 0
-               ? QString(";  dots mixed at random across %1 mm around each cut")
-                     .arg(seams->blend())
+          (seams->verticalBlend() > 0 || seams->horizontalBlend() > 0
+               ? QString(";  dots mixed at random across %1 / %2 mm around "
+                         "each vertical / horizontal cut")
+                     .arg(seams->verticalBlend())
+                     .arg(seams->horizontalBlend())
                : QString()),
       QString("right: %1 mm around the middle crossing, one mark per row "
               "where its pass cuts the vertical seam, one line per pass "

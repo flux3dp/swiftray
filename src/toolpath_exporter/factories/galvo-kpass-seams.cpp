@@ -120,18 +120,20 @@ void fitToMargin(double margin, double* walk, double* spread,
 }  // namespace
 
 std::shared_ptr<const GalvoKpassSeams> GalvoKpassSeams::build(
-    const Params& params, const Lattice& asked,
+    const Params& params, const Lattice& lattice,
     const QVector<Image>& images) {
   auto seams = std::make_shared<GalvoKpassSeams>();
   GalvoKpassSeams& s = *seams;
-  // A blend band reaches half its width past the cut on either side, so every
-  // range below is worked out in a field narrowed by that much: cut and band
-  // then fit it together, and a blend of 0 changes nothing.
-  s.blend_ = qMax(0.0, params.blend);
-  s.blend_curve_ = params.blend_curve;
-  Lattice lattice = asked;
-  lattice.half_field = qMax(0.0, asked.half_field - s.blend_ / 2);
   s.lattice_ = lattice;
+  // A blend band reaches half its width past the cut on either side, so every
+  // range below is worked out in a field narrowed by that much along the axis
+  // the seam is cut across: cut and band then fit it together, and a blend of
+  // 0 changes nothing.
+  s.vblend_ = qMax(0.0, params.vseam_blend);
+  s.hblend_ = qMax(0.0, params.hseam_blend);
+  s.blend_curve_ = params.blend_curve;
+  s.vhalf_ = qMax(0.0, lattice.half_field - s.vblend_ / 2);
+  s.hhalf_ = qMax(0.0, lattice.half_field - s.hblend_ / 2);
   s.passes_ = qMax(1, params.passes);
   s.walk_length_ = params.walk_length > 0 ? params.walk_length : 10;
 
@@ -158,11 +160,11 @@ std::shared_ptr<const GalvoKpassSeams> GalvoKpassSeams::build(
   s.hwalk_ = qMax(0.0, params.hseam_walk);
   s.hspread_ = qMax(0.0, params.hseam_spread);
   if (vertical > 0) {
-    fitToMargin(lattice.half_field - lattice.step.width() / 2, &s.vwalk_,
+    fitToMargin(s.vhalf_ - lattice.step.width() / 2, &s.vwalk_,
                 &s.vspread_, "vertical");
   }
   if (horizontal > 0) {
-    fitToMargin(lattice.half_field - lattice.step.height() / 2, &s.hwalk_,
+    fitToMargin(s.hhalf_ - lattice.step.height() / 2, &s.hwalk_,
                 &s.hspread_, "horizontal");
   }
   // The cheapest path of a horizontal seam has a range of its own, wider than
@@ -172,7 +174,7 @@ std::shared_ptr<const GalvoKpassSeams> GalvoKpassSeams::build(
   if (horizontal > 0 && params.hseam_min_cost) {
     hrange = qMax(0.0, params.hseam_min_cost_range);
     double spread = s.hspread_;  // fitted already; only the range gives way
-    fitToMargin(lattice.half_field - lattice.step.height() / 2, &hrange,
+    fitToMargin(s.hhalf_ - lattice.step.height() / 2, &hrange,
                 &spread, "horizontal cheapest path");
   }
   s.hrange_ = hrange;
@@ -181,14 +183,12 @@ std::shared_ptr<const GalvoKpassSeams> GalvoKpassSeams::build(
   if (vertical > 0 && params.min_cost) {
     s.vwide_ = qMax(s.vwalk_,
                     qMin(qMax(0.0, params.vseam_walk),
-                         qMax(0.0, lattice.half_field -
-                                       lattice.step.width() / 2)));
+                         qMax(0.0, s.vhalf_ - lattice.step.width() / 2)));
   }
   if (horizontal > 0 && params.hseam_min_cost) {
     s.hwide_ = qMax(hrange,
                     qMin(qMax(0.0, params.hseam_min_cost_range),
-                         qMax(0.0, lattice.half_field -
-                                       lattice.step.height() / 2)));
+                         qMax(0.0, s.hhalf_ - lattice.step.height() / 2)));
   }
   s.hmin_cost_ = s.hwide_ > 0;
   // Equally spaced, the first pass furthest to the right (and furthest down).
@@ -199,20 +199,18 @@ std::shared_ptr<const GalvoKpassSeams> GalvoKpassSeams::build(
   }
   // A pixel more than the geometry says, for the rounding of a cut onto sites.
   s.reach_x_ = vertical > 0
-                   ? s.blend_ / 2 + qMax(s.vwalk_ + s.vspread_ / 2,
+                   ? s.vblend_ / 2 + qMax(s.vwalk_ + s.vspread_ / 2,
                           s.vwide_ > 0
-                              ? qMax(s.vwide_, lattice.half_field -
-                                                   lattice.step.width() / 2)
+                              ? qMax(s.vwide_, s.vhalf_ - lattice.step.width() / 2)
                               : 0.0) +
                          1 / lattice.px_per_mm_x
                    : 0;
   // A horizontal seam on the cheapest path strays as far as its range, or as
   // far as the walk where the path was not worth seeking.
   s.reach_y_ = horizontal > 0
-                   ? s.blend_ / 2 + qMax(qMax(s.hwalk_, s.hrange_) + s.hspread_ / 2,
+                   ? s.hblend_ / 2 + qMax(qMax(s.hwalk_, s.hrange_) + s.hspread_ / 2,
                           s.hwide_ > 0
-                              ? qMax(s.hwide_, lattice.half_field -
-                                                   lattice.step.height() / 2)
+                              ? qMax(s.hwide_, s.hhalf_ - lattice.step.height() / 2)
                               : 0.0) +
                          1 / lattice.px_per_mm_y
                    : 0;
@@ -314,7 +312,7 @@ std::shared_ptr<const GalvoKpassSeams> GalvoKpassSeams::build(
           if (to < 0 || to >= ncol) {
             continue;
           }
-          const double reach = lattice.half_field - kHandoverMarginMm;
+          const double reach = s.vhalf_ - kHandoverMarginMm;
           if (std::abs(t.min_x - centre(to)) > reach ||
               std::abs(t.max_x - centre(to)) > reach) {
             continue;
@@ -502,7 +500,7 @@ void GalvoKpassSeams::minCostPath(Seam* seam_to_route, bool horizontal,
   const double wide = qMax(range, horizontal ? hwide_ : vwide_);
   const double step =
       horizontal ? lattice_.step.height() : lattice_.step.width();
-  const double margin = lattice_.half_field - step / 2;
+  const double margin = (horizontal ? hhalf_ : vhalf_) - step / 2;
   // And past what was asked, as far as the field reaches, only where nothing
   // at all lies beyond the path on that side: the tile over there would get
   // nothing from that row anyway, so the neighbour may as well have the lot.
@@ -850,27 +848,26 @@ void GalvoKpassSeams::ownerUnmapped(int px, int py, int* col, int* row) const {
   const double x = (px + 0.5) / lattice_.px_per_mm_x - lattice_.offset.x();
   const double y = (py + 0.5) / lattice_.px_per_mm_y - lattice_.offset.y();
   const int pass = passOf(py);
-  const double half = blend_ / 2;
   // Past a cut: plainly by its side, or inside the band by a draw against the
   // far tile's share there.
-  auto past = [&](double at, double cut, quint32 salt) {
+  auto past = [&](double at, double cut, double band, quint32 salt) {
     const double d = at - cut;
-    if (half > 0 && std::abs(d) < half) {
-      return siteDraw(px, py, salt) < farShare(blend_curve_, (d + half) / blend_);
+    if (band > 0 && std::abs(d) < band / 2) {
+      return siteDraw(px, py, salt) < farShare(blend_curve_, (d + band / 2) / band);
     }
     return d >= 0;
   };
   int c = lattice_.min_col;
   for (int k = 0; k < vseams_.size(); k++) {
-    if (half > 0 ? past(x, verticalCut(k, py, pass), 1)
-                 : x >= verticalCut(k, py, pass)) {
+    if (vblend_ > 0 ? past(x, verticalCut(k, py, pass), vblend_, 1)
+                    : x >= verticalCut(k, py, pass)) {
       c++;
     }
   }
   int r = lattice_.min_row;
   for (int k = 0; k < hseams_.size(); k++) {
-    if (half > 0 ? past(y, horizontalCut(k, px, pass), 2)
-                 : y >= horizontalCut(k, px, pass) - kEpsilon) {
+    if (hblend_ > 0 ? past(y, horizontalCut(k, px, pass), hblend_, 2)
+                    : y >= horizontalCut(k, px, pass) - kEpsilon) {
       r++;
     }
   }

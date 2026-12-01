@@ -602,11 +602,12 @@ TEST(GalvoKpassSeamsTest, ABlendBandMixesOwnersAlongItsCurve) {
   two.max_col = 4;
   two.max_row = 2;
   GalvoKpassSeams::Params params = straightSeam();
-  params.blend = 4;
+  params.vseam_blend = 4;
   params.blend_curve = GalvoKpassSeams::Params::BlendCurve::Linear;
   const auto seams = GalvoKpassSeams::build(params, two, pic.images());
   const auto plain = GalvoKpassSeams::build(straightSeam(), two, pic.images());
-  EXPECT_DOUBLE_EQ(seams->blend(), 4);
+  EXPECT_DOUBLE_EQ(seams->verticalBlend(), 4);
+  EXPECT_DOUBLE_EQ(seams->horizontalBlend(), 0);
   // per 1 mm bin across the band: dots, and how many went to the right tile
   long total[4] = {}, right[4] = {};
   long outside_moved = 0, differ_from_plain = 0;
@@ -642,12 +643,17 @@ TEST(GalvoKpassSeamsTest, ABlendBandFitsTheFieldWithTheCut) {
   const Picture pic = stripPicture();
   const auto lattice = lattice90();  // 10 mm of field past each tile
   GalvoKpassSeams::Params params;
-  params.blend = 8;
+  params.vseam_blend = 8;
+  params.hseam_blend = 4;
   const auto seams = GalvoKpassSeams::build(params, lattice, pic.images());
-  // the cut gets what is left once the band has its half: 6 mm
+  // each axis's cut gets what is left once its own band has its half: 6 / 8 mm
   EXPECT_LE(seams->usedVWalk() + seams->usedVSpread() / 2, 6 + 1e-9);
   EXPECT_LE(seams->usedVBlankRange(), 6 + 1e-9);
-  EXPECT_NEAR(seams->lattice().half_field, 51, 1e-9);
+  EXPECT_LE(qMax(seams->usedHWalk(), seams->usedHRange()) + seams->usedHSpread() / 2, 8 + 1e-9);
+  EXPECT_LE(seams->usedHBlankRange(), 8 + 1e-9);
+  // the horizontal seams keep what they asked for (range 6 + spread 1 fits 8)
+  EXPECT_DOUBLE_EQ(seams->usedHRange(), 6);
+  EXPECT_DOUBLE_EQ(seams->lattice().half_field, 55);
   long out_of_field = 0, dots = 0;
   for (int y = 0; y < pic.rect.height(); y++) {
     const uchar* line = pic.dots.constScanLine(y);
@@ -664,6 +670,7 @@ TEST(GalvoKpassSeamsTest, ABlendBandFitsTheFieldWithTheCut) {
   EXPECT_GT(dots, 0);
   EXPECT_EQ(out_of_field, 0);
   EXPECT_LE(seams->reachX(), 10 + 1 / kPpm + 1e-9);
+  EXPECT_LE(seams->reachY(), 10 + 1 / kPpm + 1e-9);
 }
 
 TEST(GalvoKpassSeamsTest, BlendCurvesHandOverWhatTheOtherSideGivesUp) {
