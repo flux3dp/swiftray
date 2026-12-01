@@ -166,7 +166,27 @@ LaserRasterGalvoFactory::BlendProfile read_blend_profile(
   if (name == "super-granular") {
     return LaserRasterGalvoFactory::BlendProfile::SuperGranular;
   }
+  if (name == "linear") {
+    return LaserRasterGalvoFactory::BlendProfile::Linear;
+  }
   return fallback;
+}
+
+/** The dot band's profile as the K-pass seams' blend curve. */
+GalvoKpassSeams::Params::BlendCurve to_blend_curve(
+    LaserRasterGalvoFactory::BlendProfile profile) {
+  using Curve = GalvoKpassSeams::Params::BlendCurve;
+  switch (profile) {
+    case LaserRasterGalvoFactory::BlendProfile::Linear:
+      return Curve::Linear;
+    case LaserRasterGalvoFactory::BlendProfile::Simple:
+      return Curve::Simple;
+    case LaserRasterGalvoFactory::BlendProfile::SuperGranular:
+      return Curve::SuperGranular;
+    case LaserRasterGalvoFactory::BlendProfile::Granular:
+    default:
+      return Curve::Granular;
+  }
 }
 
 void apply_galvo_strategy(const QString& id,
@@ -404,6 +424,11 @@ void ToolpathExporterFcode::parseParam(const QJsonObject& param) {
     kpass.hseam_min_cost_range =
         qMax(0.0, param["galvo_hseam_min_cost_range"].toDouble(
                       kpass.hseam_min_cost_range));
+    // A band around every cut where a dot goes to either tile at random
+    // (GalvoKpassSeams::Params::blend); 0 is the plain cut. Its curve is the
+    // dot band's own galvo_dot_blend_profile, read above.
+    kpass.blend = qMax(0.0, param["galvo_kpass_blend"].toDouble(kpass.blend));
+    kpass.blend_curve = to_blend_curve(config_.galvo_dot_blend_profile);
     config_.galvo_pass_pause =
         qMax(0.0, param["galvo_pass_pause"].toDouble(0));
     config_.galvo_line_blend_overlap = param["galvo_line_blend_overlap"].toDouble(
@@ -3302,7 +3327,11 @@ void ToolpathExporterFcode::writeGalvoSeamsImage(
                          .arg(used(seams->usedHWalk(), asked.hseam_walk))
                    : QString("walk +/- %1 mm")
                          .arg(used(seams->usedHWalk(), asked.hseam_walk)))
-          .arg(used(seams->usedHSpread(), asked.hseam_spread)),
+          .arg(used(seams->usedHSpread(), asked.hseam_spread)) +
+          (seams->blend() > 0
+               ? QString(";  dots mixed at random across %1 mm around each cut")
+                     .arg(seams->blend())
+               : QString()),
       QString("right: %1 mm around the middle crossing, one mark per row "
               "where its pass cuts the vertical seam, one line per pass "
               "along the horizontal one")

@@ -59,6 +59,22 @@ class GalvoKpassSeams {
      */
     bool hseam_min_cost = true;
     double hseam_min_cost_range = 6;
+    /**
+     * mm. Total width of a band around each cut in which a dot is handed to
+     * the tile on either side at random instead of by the side of the cut it
+     * falls on. Zero is a plain cut. The cut itself -- walk, cheapest path,
+     * per-pass offset -- is worked out exactly as without it, in a field
+     * narrowed by half the band so that cut and band stay inside it together.
+     *
+     * A cut hides a seam the gantry did not land squarely only as well as the
+     * spot can: a fine Mopa spot on black paper (HEXA G, 2026-12-01) shows a
+     * 0.1 mm misalignment as a line. Mixed across a band the two lattices
+     * interleave instead, and the misalignment spreads into a texture.
+     */
+    double blend = 0;
+    /** How the far tile's share rises across the band: the dot band's profiles, normalised as it does. */
+    enum class BlendCurve { Linear, Simple, Granular, SuperGranular };
+    BlendCurve blend_curve = BlendCurve::Granular;
   };
 
   /** The lattice of stops, and the pixel grid the dots sit on. */
@@ -103,6 +119,13 @@ class GalvoKpassSeams {
 
   /** The lattice cell that lays the dot at this pixel. */
   void owner(int px, int py, int* col, int* row) const;
+  /** mm, the blend band in use (Params::blend, or 0). */
+  double blend() const { return blend_; }
+  /**
+   * The far tile's share at `progress` (0 at the band's near edge, 1 at its
+   * far edge) for `curve`; public for the tests.
+   */
+  static double farShare(Params::BlendCurve curve, double progress);
 
   /**
    * How far past its own edges a cell may be handed dots, mm. Zero along an
@@ -149,6 +172,7 @@ class GalvoKpassSeams {
   };
   const QVector<Handover>& handovers() const { return handovers_; }
   QRect pixelRange() const { return QRect(col0_, row0_, cols_, rows_); }
+  /** As built: with a blend band, half_field is already narrowed by half of it. */
   const Lattice& lattice() const { return lattice_; }
 
  private:
@@ -172,6 +196,8 @@ class GalvoKpassSeams {
   double vwide_ = 0;   // mm; the path's range inside a blank strip
   double hwide_ = 0;
   double walk_length_ = 10;
+  double blend_ = 0;  // mm
+  Params::BlendCurve blend_curve_ = Params::BlendCurve::Granular;
   bool min_cost_ = false;
   bool hmin_cost_ = false;
   double reach_x_ = 0, reach_y_ = 0;

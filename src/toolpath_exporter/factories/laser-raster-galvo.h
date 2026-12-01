@@ -34,7 +34,7 @@
 class LaserRasterGalvoFactory : public BaseFactory {
  public:
   /** How the density falls off across an overlap band. */
-  enum class BlendProfile { Simple, Granular, SuperGranular };
+  enum class BlendProfile { Simple, Granular, SuperGranular, Linear };
 
   /**
    * How a run crosses a seam, mirroring the four overlap line strategies in

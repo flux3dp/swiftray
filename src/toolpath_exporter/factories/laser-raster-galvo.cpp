@@ -59,6 +59,8 @@ double LaserRasterGalvoFactory::profileDensity(double progress) const {
   switch (activeProfile()) {
     case BlendProfile::Simple:
       return 0.5;
+    case BlendProfile::Linear:
+      return 1 - qMin(1.0, progress);
     case BlendProfile::SuperGranular: {
       const int band = qMin(9, int(qMax(0.0, progress - kEpsilon) * 10));
       return band < 5 ? 0.9 - band * 0.1 : 0.5 - (band - 5) * 0.1;

@@ -577,3 +577,105 @@ TEST(GalvoKpassSeamsTest, WithInkBeyondThePathKeepsToWhatWasAsked) {
   EXPECT_GT(dotsOwnedBy(*seams, pic, 4), 0);
 }
 
+
+// --- a blend band around the cuts (Params::blend) ----------------------------
+
+namespace galvo_kpass_test {
+
+/** Two 90 mm tiles side by side, 40 % tone, the seam at x 315 and straight. */
+inline GalvoKpassSeams::Params straightSeam() {
+  GalvoKpassSeams::Params p;
+  p.passes = 1;
+  p.vseam_walk = 0;
+  p.vseam_spread = 0;
+  p.min_cost = false;
+  return p;
+}
+
+}  // namespace galvo_kpass_test
+
+TEST(GalvoKpassSeamsTest, ABlendBandMixesOwnersAlongItsCurve) {
+  using namespace galvo_kpass_test;
+  const Picture pic = makePicture(QRectF(290, 150, 50, 60),
+                                  [](double, double) { return 0.4; });
+  GalvoKpassSeams::Lattice two = lattice90();
+  two.max_col = 4;
+  two.max_row = 2;
+  GalvoKpassSeams::Params params = straightSeam();
+  params.blend = 4;
+  params.blend_curve = GalvoKpassSeams::Params::BlendCurve::Linear;
+  const auto seams = GalvoKpassSeams::build(params, two, pic.images());
+  const auto plain = GalvoKpassSeams::build(straightSeam(), two, pic.images());
+  EXPECT_DOUBLE_EQ(seams->blend(), 4);
+  // per 1 mm bin across the band: dots, and how many went to the right tile
+  long total[4] = {}, right[4] = {};
+  long outside_moved = 0, differ_from_plain = 0;
+  for (int y = 0; y < pic.rect.height(); y++) {
+    const uchar* line = pic.dots.constScanLine(y);
+    for (int x = 0; x < pic.rect.width(); x++) {
+      if (line[x] == 255) continue;
+      const int px = pic.rect.left() + x, py = pic.rect.top() + y;
+      const double mm = (px + 0.5) / kPpm;
+      int c, r, c0, r0;
+      seams->owner(px, py, &c, &r);
+      plain->owner(px, py, &c0, &r0);
+      differ_from_plain += c != c0;
+      if (std::abs(mm - 315) >= 2) {
+        outside_moved += c != c0;  // past the band the cut alone decides
+        continue;
+      }
+      const int bin = qBound(0, int(std::floor(mm - 313)), 3);
+      total[bin]++;
+      right[bin] += c == 4;
+    }
+  }
+  EXPECT_EQ(outside_moved, 0);
+  EXPECT_GT(differ_from_plain, 0);
+  for (int b = 0; b < 4; b++) {
+    ASSERT_GT(total[b], 500);
+    EXPECT_NEAR(double(right[b]) / total[b], (b + 0.5) / 4, 0.05) << "bin " << b;
+  }
+}
+
+TEST(GalvoKpassSeamsTest, ABlendBandFitsTheFieldWithTheCut) {
+  using namespace galvo_kpass_test;
+  const Picture pic = stripPicture();
+  const auto lattice = lattice90();  // 10 mm of field past each tile
+  GalvoKpassSeams::Params params;
+  params.blend = 8;
+  const auto seams = GalvoKpassSeams::build(params, lattice, pic.images());
+  // the cut gets what is left once the band has its half: 6 mm
+  EXPECT_LE(seams->usedVWalk() + seams->usedVSpread() / 2, 6 + 1e-9);
+  EXPECT_LE(seams->usedVBlankRange(), 6 + 1e-9);
+  EXPECT_NEAR(seams->lattice().half_field, 51, 1e-9);
+  long out_of_field = 0, dots = 0;
+  for (int y = 0; y < pic.rect.height(); y++) {
+    const uchar* line = pic.dots.constScanLine(y);
+    for (int x = 0; x < pic.rect.width(); x++) {
+      if (line[x] == 255) continue;
+      const int px = pic.rect.left() + x, py = pic.rect.top() + y;
+      int c, r;
+      seams->owner(px, py, &c, &r);
+      dots++;
+      out_of_field += std::abs((px + 0.5) / kPpm - c * 90.0) > 55 ||
+                      std::abs((py + 0.5) / kPpm - r * 90.0) > 55;
+    }
+  }
+  EXPECT_GT(dots, 0);
+  EXPECT_EQ(out_of_field, 0);
+  EXPECT_LE(seams->reachX(), 10 + 1 / kPpm + 1e-9);
+}
+
+TEST(GalvoKpassSeamsTest, BlendCurvesHandOverWhatTheOtherSideGivesUp) {
+  using Curve = GalvoKpassSeams::Params::BlendCurve;
+  for (Curve c : {Curve::Linear, Curve::Simple, Curve::Granular, Curve::SuperGranular}) {
+    EXPECT_DOUBLE_EQ(GalvoKpassSeams::farShare(c, 0), 0);
+    // the two tiles' shares at mirrored points of the band add up to one
+    for (double p : {0.05, 0.2, 0.4, 0.6, 0.8, 0.95}) {
+      EXPECT_NEAR(GalvoKpassSeams::farShare(c, p) + GalvoKpassSeams::farShare(c, 1 - p), 1,
+                  1e-9)
+          << int(c) << " at " << p;
+    }
+  }
+  EXPECT_DOUBLE_EQ(GalvoKpassSeams::farShare(Curve::Linear, 0.3), 0.3);
+}
