@@ -1329,8 +1329,16 @@ void ToolpathExporterFcode::emitGalvoSeamMarks(const GalvoBlock& block,
                                                const QRectF& around) {
   GalvoListWriter* galvo = proc.galvo();
   // Laid like the dithered image's own dots, so they mark whatever it marks.
-  const double dwell = galvo->params().dotting_time_us;
+  // Not galvo->params().dotting_time_us: the raster factory sets that only
+  // while it lays an image and puts it back to 0 after, and the ticks come
+  // before the content.
+  double dwell = laser_raster_factory_ ? laser_raster_factory_->dotting_time() : 0;
   if (dwell <= 0) {
+    dwell = galvo->params().dotting_time_us;
+  }
+  if (dwell <= 0) {
+    qWarning() << "[Export] galvo seam marks: the layer has no dotting time to"
+                  " mark them with -- none marked";
     return;
   }
   constexpr double kGapMm = 1;        // from the content's edge

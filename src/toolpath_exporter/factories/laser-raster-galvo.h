@@ -244,6 +244,8 @@ class LaserRasterGalvoFactory : public BaseFactory {
   }
   /** Dwell for a dot, microseconds; the layer's dotting time. */
   void set_dotting_time(double us) { dotting_time_us_ = us; }
+  /** us: what a dithered image's dots are laid with (the layer's dotting time). */
+  double dotting_time() const { return dotting_time_us_; }
 
   /** Bounds in the frame the moves are emitted in (mm, offset applied). */
   QRectF get_bounds_mm() const;
