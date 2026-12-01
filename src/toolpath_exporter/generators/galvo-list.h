@@ -285,6 +285,15 @@ class GalvoListWriter {
   /** On a CO2 head this also re-sends SET_LASER_PULSES, which carries the duty. */
   void set_power(double pct);
 
+  /**
+   * Whether the dots from here on take params().dot_jitter_mm (on unless
+   * switched off). For marks that have to land where they are put -- the seam
+   * ticks -- around a picture that is jittered: off before them, on after.
+   * Mid-list it sends SET_DOT_JITTER at once; a list that opens while it is off
+   * sends nothing, bsl having switched it off at the list's start.
+   */
+  void setDotJitterActive(bool active);
+
   /** Move to `x_mm`, `y_mm` in machine mm. NaN keeps that axis. */
   void moveTo(double x_mm, double y_mm);
 
@@ -415,6 +424,10 @@ class GalvoListWriter {
   std::function<void()> on_block_start_;
   bool list_armed_ = false;
   bool list_open_ = false;
+  // SET_DOT_JITTER: wanted for the dots now (setDotJitterActive), and what
+  // the open list has told bsl.
+  bool dot_jitter_active_ = true;
+  bool dot_jitter_sent_ = false;
   // ENABLE_LASER has gone out in this block and DISABLE_LASER has not yet.
   bool block_laser_enabled_ = false;
   // pause() switched the laser off mid-block; the next list switches it on.

@@ -65,6 +65,19 @@ void GalvoListWriter::endBlock() {
   on_block_start_ = nullptr;
 }
 
+void GalvoListWriter::setDotJitterActive(bool active) {
+  dot_jitter_active_ = active;
+  const bool want = active && params_.dot_jitter_mm > 0;
+  if (!list_open_ || want == dot_jitter_sent_) {
+    return;  // the next list's prologue will say it
+  }
+  // Between the dots already handed over and the ones to come.
+  flushDotRuns();
+  closeDotRecord();
+  emit(GalvoOp::SET_DOT_JITTER, {want ? 1.0 : 0.0, params_.dot_jitter_mm});
+  dot_jitter_sent_ = want;
+}
+
 void GalvoListWriter::dwell(double us) {
   // The wait falls after the dots already handed over, so a line being held
   // back goes out first -- and ends its run there, which a blank does anyway.
@@ -181,8 +194,10 @@ void GalvoListWriter::openList() {
                                params_.wobble_space_mm,
                                double(int(params_.wobble_mode))});
   }
-  if (params_.dot_jitter_mm > 0) {
-    // bsl forgets it when a list opens, so every list asks again.
+  // bsl forgets it when a list opens, so every list asks again -- unless the
+  // dots it opens for are to stay put (setDotJitterActive).
+  dot_jitter_sent_ = params_.dot_jitter_mm > 0 && dot_jitter_active_;
+  if (dot_jitter_sent_) {
     emit(GalvoOp::SET_DOT_JITTER, {1, params_.dot_jitter_mm});
   }
   if (enable_laser) {

@@ -1400,6 +1400,9 @@ void ToolpathExporterFcode::emitGalvoSeamMarks(const GalvoBlock& block,
     return best;
   };
   galvo->clear_clip_rect();  // the ticks lie outside every tile's content
+  // The ticks show where the seam is: the whole-image jitter, if any, is for
+  // the picture alone, so it waits until they are done.
+  galvo->setDotJitterActive(false);
   int marked = 0;
   for (const Tick& t : ticks) {
     const int i = owner((t.from + t.to) / 2);
@@ -1427,6 +1430,7 @@ void ToolpathExporterFcode::emitGalvoSeamMarks(const GalvoBlock& block,
     }
     marked++;
   }
+  galvo->setDotJitterActive(true);
   if (blocks.size() > 1) {
     galvo->set_clip_rect(block.clip);
   }
