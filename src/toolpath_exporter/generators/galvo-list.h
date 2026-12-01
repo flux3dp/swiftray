@@ -47,6 +47,7 @@ enum class GalvoOp : uint16_t {
   // FLUX extensions (0x20 and up; 0x14-0x1F stay reserved for the simulator)
   AXIS_MOVE = 0x21,        // A axis only; Z never reaches the galvo board
   SET_IO = 0x22,           // mask, value
+  SET_DOT_JITTER = 0x23,   // on, amplitude(mm): bsl moves every PACKED_DOTS dot after it
 };
 
 /** lcs_set_wobble_mode()'s mode argument. */
@@ -151,6 +152,12 @@ struct GalvoParams {
   // LONG_DELAY after the last of those dots in a list, before the list ends:
   // without it a list's last run comes out weak (test120). 0 = none.
   double list_end_wait_us = 2000;
+  // mm. Every dot of the list moves by its own offset, uniform in +/- this on
+  // x and on y, worked out by bsl from the dot's nominal place when it expands
+  // the packed records (SET_DOT_JITTER, sent in every list's prologue): the
+  // file keeps the dots on their grid, so packing still applies. 0 = off.
+  // Breaks up the lattice a fine Mopa spot otherwise lays bare at a seam.
+  double dot_jitter_mm = 0;
 
   /**
    * §14's jump delay, for a jump of `distance_mm`.

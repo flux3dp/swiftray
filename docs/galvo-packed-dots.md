@@ -177,6 +177,21 @@ The bytes it produces are indistinguishable from a uniform record, and a parser
 that does not know 0x20 still skips it by `4 + 8 * paramCount`; but neither side
 ever treats a slot as a float.
 
+### Moved dots: SET_DOT_JITTER (0x23, 2026-12-01)
+
+One exception to "the expansion is byte-identical to the uncompressed
+emission". A list whose prologue carries opcode 0x23 `SET_DOT_JITTER` (on,
+amplitude mm) has bsl move every dot of its packed records by an offset of its
+own, uniform in +/-amplitude on x and on y, worked out from the dot's nominal
+position alone (`galvo_packed_dots::jitterOffset` in BeamOS_NX_backend
+`src/bsl/galvo_packed_dots.h`): the same file marks the same dots every run.
+The file still carries the dots on their grid, so packing applies unchanged;
+only the JUMP_ABS bsl hands the card differs. bsl forgets the setting when a
+list opens, so swiftray sends it in every list's prologue
+(`GalvoParams::dot_jitter_mm`, developer key `galvo_dot_jitter`). Dots written
+one by one (JUMP_ABS + LASER_ON) are not moved. A player or bsl without the
+opcode refuses the job.
+
 ## Cost in records
 
 ```

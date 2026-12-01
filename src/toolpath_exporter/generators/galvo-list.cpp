@@ -181,6 +181,10 @@ void GalvoListWriter::openList() {
                                params_.wobble_space_mm,
                                double(int(params_.wobble_mode))});
   }
+  if (params_.dot_jitter_mm > 0) {
+    // bsl forgets it when a list opens, so every list asks again.
+    emit(GalvoOp::SET_DOT_JITTER, {1, params_.dot_jitter_mm});
+  }
   if (enable_laser) {
     // Once per block, not per list: see GalvoParams::mo_delay_us. The MO stays
     // on through every list of the block until endBlock() closes the last one

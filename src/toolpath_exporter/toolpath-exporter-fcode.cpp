@@ -574,6 +574,8 @@ void ToolpathExporterFcode::parseParam(const QJsonObject& param) {
     runs.run_gap_mm = config_.galvo_blank_jump_min;
     g.list_end_wait_us = qMax(
         0.0, param["galvo_list_end_wait"].toDouble(g.list_end_wait_us));
+    // Developer: whole-image dot jitter, done by bsl (GalvoParams::dot_jitter_mm).
+    g.dot_jitter_mm = qBound(0.0, param["galvo_dot_jitter"].toDouble(g.dot_jitter_mm), 1.0);
     // The card's jump delay. Only a job that sends one of the three has it
     // written into its metadata; any other runs at the card's own window.
     if (param.contains("galvo_jump_delay_min") ||
