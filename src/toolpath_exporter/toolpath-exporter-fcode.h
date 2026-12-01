@@ -207,6 +207,11 @@ struct Config {
   // Seconds. A sleep before every park of a layer that has work, but the
   // first; for the exhaust to clear the smoke of the tile before.
   double galvo_tile_pause = 0;
+  // Developer aid: before its content, every block of a stitched raster marks
+  // the seams it borders with short ticks outside the content -- on the
+  // lattice line, and on the edges of the K-pass blend band when there is one
+  // -- so a seam can be found on the work (emitGalvoSeamMarks()).
+  bool galvo_mark_seams = false;
 };
 
 class ToolpathExporterFcode : public QObject {
@@ -414,11 +419,18 @@ class ToolpathExporterFcode : public QObject {
   // Park at each block in turn and let `emit_content` write into it.
   // `centre_when_done` brings the mirrors home at the end of the last block,
   // for when this is the end of the galvo's work.
+  // `seam_marks_around`: the content the blocks cover, when the seams'
+  // ticks (Config::galvo_mark_seams) are to be marked around it; empty, none.
   void emitGalvoBlocks(const QVector<GalvoBlock>& blocks,
                        const std::function<void()>& emit_content,
                        double progress_from,
                        double progress_to,
-                       bool centre_when_done = false);
+                       bool centre_when_done = false,
+                       const QRectF& seam_marks_around = QRectF());
+  // The ticks of Config::galvo_mark_seams that fall to `block`.
+  void emitGalvoSeamMarks(const GalvoBlock& block,
+                          const QVector<GalvoBlock>& blocks,
+                          const QRectF& around);
   // Depth engraving: a pass per threshold, stepping Z between them.
   void convertGalvoDepthBitmaps(const GalvoBlock* fixed_block = nullptr,
                                 bool centre_when_done = true,

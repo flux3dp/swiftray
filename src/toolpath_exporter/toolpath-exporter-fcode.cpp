@@ -486,6 +486,7 @@ void ToolpathExporterFcode::parseParam(const QJsonObject& param) {
         config_.galvo_backlash_x > 0 || config_.galvo_backlash_y > 0;
     config_.galvo_tile_pause =
         qMax(0.0, param["galvo_tile_pause"].toDouble(0));
+    config_.galvo_mark_seams = param["galvo_mark_seams"].toBool(false);
     if (param.contains("galvo_block")) {
       const QJsonArray block = param["galvo_block"].toArray();
       if (block.size() == 2) {
@@ -1321,12 +1322,125 @@ void ToolpathExporterFcode::convertLaserLayer() {
   }
 }
 
+void ToolpathExporterFcode::emitGalvoSeamMarks(const GalvoBlock& block,
+                                               const QVector<GalvoBlock>& blocks,
+                                               const QRectF& around) {
+  GalvoListWriter* galvo = proc.galvo();
+  // Laid like the dithered image's own dots, so they mark whatever it marks.
+  const double dwell = galvo->params().dotting_time_us;
+  if (dwell <= 0) {
+    return;
+  }
+  constexpr double kGapMm = 1;        // from the content's edge
+  constexpr double kLineTickMm = 3;   // on the lattice line
+  constexpr double kBandTickMm = 1.5; // on an edge of the blend band
+  constexpr double kPitchMm = 0.025;  // two rows of dots this far apart
+  const double half_field = config_.galvo_field_mm / 2;
+  // Every seam once: the right edge of a block with a neighbour there is a
+  // vertical seam, the bottom edge one with a neighbour below a horizontal one.
+  auto unique = [](QVector<double> v) {
+    std::sort(v.begin(), v.end());
+    QVector<double> out;
+    for (double x : v) {
+      if (out.isEmpty() || x - out.last() > kGalvoSeamEpsilonMm) out.append(x);
+    }
+    return out;
+  };
+  QVector<double> xs, ys;
+  for (const GalvoBlock& b : blocks) {
+    if (b.has_right) xs.append(b.region.right());
+    if (b.has_bottom) ys.append(b.region.bottom());
+  }
+  xs = unique(xs);
+  ys = unique(ys);
+  const double vband = config_.galvo_kpass ? config_.galvo_kpass_params.vseam_blend : 0;
+  const double hband = config_.galvo_kpass ? config_.galvo_kpass_params.hseam_blend : 0;
+  struct Tick {
+    QPointF from;
+    QPointF to;  // along one axis only
+  };
+  QVector<Tick> ticks;
+  auto across = [&](double at, double band, bool vertical) {
+    QVector<QPair<double, double>> lines = {{at, kLineTickMm}};
+    if (band > 0) {
+      lines.append({at - band / 2, kBandTickMm});
+      lines.append({at + band / 2, kBandTickMm});
+    }
+    for (const auto& [pos, len] : lines) {
+      if (vertical) {
+        ticks.append({{pos, around.top() - kGapMm - len}, {pos, around.top() - kGapMm}});
+        ticks.append({{pos, around.bottom() + kGapMm}, {pos, around.bottom() + kGapMm + len}});
+      } else {
+        ticks.append({{around.left() - kGapMm - len, pos}, {around.left() - kGapMm, pos}});
+        ticks.append({{around.right() + kGapMm, pos}, {around.right() + kGapMm + len, pos}});
+      }
+    }
+  };
+  for (double x : xs) across(x, vband, true);
+  for (double y : ys) across(y, hband, false);
+
+  // A tick goes to the block whose tile holds its middle -- on a seam line,
+  // the one to the left or above -- or, outside the lattice, to the nearest.
+  auto owner = [&](const QPointF& mid) {
+    const QPointF probe = mid - QPointF(kGalvoSeamEpsilonMm * 10, kGalvoSeamEpsilonMm * 10);
+    int best = -1;
+    double best_d = 0;
+    for (int i = 0; i < blocks.size(); i++) {
+      const QRectF& r = blocks[i].region;
+      const double dx = qMax(qMax(r.left() - probe.x(), 0.0), probe.x() - r.right());
+      const double dy = qMax(qMax(r.top() - probe.y(), 0.0), probe.y() - r.bottom());
+      const double d = std::hypot(dx, dy);
+      if (best < 0 || d < best_d - kGalvoSeamEpsilonMm) {
+        best = i;
+        best_d = d;
+      }
+    }
+    return best;
+  };
+  galvo->clear_clip_rect();  // the ticks lie outside every tile's content
+  int marked = 0;
+  for (const Tick& t : ticks) {
+    const int i = owner((t.from + t.to) / 2);
+    if (i < 0 || blocks[i].col != block.col || blocks[i].row != block.row) {
+      continue;
+    }
+    const QPointF park = block.park;
+    if (qMax(std::abs(t.from.x() - park.x()), std::abs(t.to.x() - park.x())) > half_field ||
+        qMax(std::abs(t.from.y() - park.y()), std::abs(t.to.y() - park.y())) > half_field) {
+      qWarning() << "[Export] galvo seam mark" << t.from << "->" << t.to
+                 << "is outside the field of the block at" << park << "-- skipped";
+      continue;
+    }
+    const bool vertical = std::abs(t.to.x() - t.from.x()) < kGalvoSeamEpsilonMm;
+    const double len = vertical ? t.to.y() - t.from.y() : t.to.x() - t.from.x();
+    const int n = qMax(1, int(std::round(len / kPitchMm)));
+    const QPointF step = vertical ? QPointF(0, kPitchMm) : QPointF(kPitchMm, 0);
+    const QPointF row = vertical ? QPointF(kPitchMm, 0) : QPointF(0, kPitchMm);
+    for (int r = 0; r < 2; r++) {
+      galvo->beginDotRun(t.from + row * (r - 0.5), step, dwell);
+      for (int k = 0; k <= n; k++) {
+        galvo->dotAt(k);
+      }
+      galvo->endDotRun();
+    }
+    marked++;
+  }
+  if (blocks.size() > 1) {
+    galvo->set_clip_rect(block.clip);
+  }
+  if (marked > 0) {
+    qInfo() << "[Export] galvo block" << block.col << block.row << "marks"
+            << marked << "seam tick(s)";
+  }
+}
+
 void ToolpathExporterFcode::emitGalvoBlocks(
     const QVector<GalvoBlock>& blocks,
     const std::function<void()>& emit_content,
     double progress_from,
     double progress_to,
-    bool centre_when_done) {
+    bool centre_when_done,
+    const QRectF& seam_marks_around) {
   GalvoListWriter* galvo = proc.galvo();
   const double half_field = config_.galvo_field_mm / 2;
   // The extent of the lattice, which a dithered raster needs: to work out who
@@ -1431,6 +1545,10 @@ void ToolpathExporterFcode::emitGalvoBlocks(
       if (laser_depth_factory_) {
         laser_depth_factory_->set_blend(blend);
       }
+    }
+    if (config_.galvo_mark_seams && blocks.size() > 1 &&
+        !seam_marks_around.isEmpty()) {
+      emitGalvoSeamMarks(block, blocks, seam_marks_around);
     }
     emit_content();
     galvo->clear_clip_rect();
@@ -2230,6 +2348,7 @@ void ToolpathExporterFcode::convertGalvoObjectLayer() {
   }
   // The batch tiled on the lattice, planned now so the debug image shows both.
   QVector<GalvoBlock> stitched_blocks;
+  QRectF stitched_content;  // what stitched_blocks cover, for the seam marks
   bool stitched_hatch = false;
   bool stitched_raster = false;
   if (galvo_stitched_) {
@@ -2246,6 +2365,7 @@ void ToolpathExporterFcode::convertGalvoObjectLayer() {
         tiled = tiled.united(laser_raster_factory_->get_bounds_mm());
       }
       stitched_blocks = planGalvoBlocks(tiled);
+      stitched_content = tiled;
       for (GalvoBlock& block : stitched_blocks) {
         block.stitched = true;
       }
@@ -2333,7 +2453,7 @@ void ToolpathExporterFcode::convertGalvoObjectLayer() {
               laser_raster_factory_->generate_task_code(layer_speed_);
             }
           },
-          from, mid, !has_depth);
+          from, mid, !has_depth, stitched_content);
       if (!this->cancelled_) {
         writeGalvoSeamsImage(stitched_blocks);
       }
@@ -2422,7 +2542,7 @@ void ToolpathExporterFcode::convertGalvoLaserLayer() {
         }
       },
       0.05, galvo_depth_bitmaps_.isEmpty() ? 1.0 : 0.5,
-      galvo_depth_bitmaps_.isEmpty());
+      galvo_depth_bitmaps_.isEmpty(), content);
   if (this->cancelled_) {
     return;
   }
