@@ -439,7 +439,7 @@ void GalvoListWriter::moveTo(double x_mm, double y_mm) {
     jumpTo(p1);
     ensureListOpen();
     emit(GalvoOp::LASER_ON, {params_.dotting_time_us});
-    list_time_ms_ += params_.dotting_time_us / 1000.0;
+    list_time_ms_ += params_.dot_ms(params_.dotting_time_us);
     splitIfFull();
     return;
   }
@@ -636,7 +636,7 @@ void GalvoListWriter::packDot(int site, const QPointF& p) {
     emitted_ = p;
     emitted_valid_ = true;
   }
-  list_time_ms_ += run_dwell_us_ / 1000.0;
+  list_time_ms_ += params_.dot_ms(run_dwell_us_);
   if (run_image_dots_) {
     list_end_wait_due_ = true;
   }
@@ -683,7 +683,7 @@ void GalvoListWriter::jumpForDot(const QPointF& p) {
 void GalvoListWriter::writeDot(const QPointF& p, double us) {
   jumpForDot(p);
   emit(GalvoOp::LASER_ON, {us});
-  list_time_ms_ += us / 1000;
+  list_time_ms_ += params_.dot_ms(us);
   deficit_.pulse(us);
   list_end_wait_due_ = true;
 }

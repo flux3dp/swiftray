@@ -227,8 +227,13 @@ delay_ms    = jump_delay_ms(d0)
             + ((D-1)*kJumpDelayMinUs
                + (kJumpDelayMaxUs - kJumpDelayMinUs) / kJumpDelayLimitMm * s*(N-1))
               / 1000
-dwell_ms    = D * dwell_us / 1000
+dwell_ms    = D * (dwell_us + max(0, laser_off_delay_us)) / 1000
 ```
+
+The off delay is charged per dot since 2026-12-01 (`GalvoParams::dot_ms()`):
+on HEXA G (Mopa) the card waits it out after every LASER_ON -- the same job
+ran visibly faster with it at 50 us than at 200, and at 200 its dots took
+dwell + ~250 us where this model had charged dwell + ~35.
 
 `delay_ms` is exact rather than approximate because `jump_delay_ms()` is affine
 in distance below `kJumpDelayLimitMm`, and canonical rule 5 guarantees every

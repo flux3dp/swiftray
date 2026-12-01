@@ -179,6 +179,16 @@ struct GalvoParams {
   double laser_delay_ms() const {
     return (laser_off_delay_us - laser_on_delay_us) / 1000;
   }
+  /**
+   * What one LASER_ON dot costs on the card: its dwell, plus the laser off
+   * delay, which the card waits out after every dot (HEXA G Mopa, 2026-12-01:
+   * the same job ran visibly faster with the off delay at 50 us than at 200,
+   * and at 200 its dots took dwell + ~250 us against the dwell + ~35 this
+   * model charged before). The negative on delay costs nothing here.
+   */
+  double dot_ms(double dwell_us) const {
+    return (dwell_us + qMax(0.0, laser_off_delay_us)) / 1000;
+  }
 
   /** opcode 12's param[1] for the current power, on a head that derives it. */
   double effective_pulse_length_us() const {
