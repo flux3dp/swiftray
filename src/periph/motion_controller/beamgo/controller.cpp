@@ -93,7 +93,8 @@ void Controller::initialize() {
     const QString id = QCryptographicHash::hash(serial.toUtf8(), QCryptographicHash::Sha256).toHex();
     identity_ = {{"uuid", "beamgo-" + id}, {"port", "beamgo/" + id}, {"serial", serial},
                  {"hashed_serial", id}, {"name", name}, {"version", fields[1]}, {"model", "fbg1"},
-                 {"type", "Galvanometer"}, {"source", "swiftray"}, {"physicalPort", port_}};
+                 {"type", "Galvanometer"}, {"source", "swiftray"}, {"connectionType", "USB"},
+                 {"physicalPort", port_}};
     ready_ = true;
     Q_EMIT discovered(identity_);
     publish();

@@ -497,7 +497,8 @@ QJsonArray SwiftrayServer::getDeviceList() {
       {"model", "fpm1"},
       {"port", "/BSL"},
       {"type", "Galvanometer"},
-      {"source", "swiftray"}
+      {"source", "swiftray"},
+      {"connectionType", "USB"}
     });
   }
   return devices;

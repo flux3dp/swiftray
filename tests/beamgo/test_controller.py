@@ -191,6 +191,7 @@ def main():
 
             info = ok('getDeviceInfo')
             assert info['model'] == 'fbg1' and info['name'] == 'BeamGo-SIM00001' and info['fieldMm'] == 90
+            assert info['connectionType'] == 'USB'
             assert not any(command[0] in (0x10, 0x12) for command in simulator.commands), 'Initialization wrote to hardware'
             for power in (0, 101, 1.5, '15', None):
                 result = call('startFraming', points=[[35, 35], [55, 35]], width=90, framingPower=power)
