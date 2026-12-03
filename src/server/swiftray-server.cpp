@@ -354,8 +354,14 @@ void SwiftrayServer::handleDeviceSpecificAction(QWebSocket* socket, const QStrin
   } else if (action == "home") {
     // Implement homing logic
   } else if (action == "checkButton") {
-    uint32_t io_port = lcs_read_io_port();
-    result["pressed"] = !(io_port & 0b10);
+    // Beam Studio polls this whether or not the LCS library loaded (e.g. a dev run outside
+    // Contents/MacOS); without it the function pointer is null, so report "not pressed".
+    if (lcs_read_io_port) {
+      uint32_t io_port = lcs_read_io_port();
+      result["pressed"] = !(io_port & 0b10);
+    } else {
+      result["pressed"] = false;
+    }
     BSLMotionController* controller = static_cast<BSLMotionController*>(getMachine()->getMotionController().data());
     if (controller) {
       result["isRunning"] = controller->isRunningLaser();
