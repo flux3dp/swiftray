@@ -95,6 +95,7 @@ win32 {
     }
     # resolve __imp_WSAStartup & __imp_WSACleanup undefined issue
     LIBS += -lws2_32
+    LIBS += -lbcrypt # BeamGo USB AES (beamgo/protocol.cpp)
     # resolve WinSock.h already included issue
     DEFINES += WIN32_LEAN_AND_MEAN
 }
@@ -268,6 +269,7 @@ SOURCES += \
     $$files(src/machine/*.cpp) \
     $$files(src/periph/*.cpp) \
     $$files(src/periph/motion_controller/*.cpp) \
+    $$files(src/periph/motion_controller/beamgo/*.cpp) \
     $$files(src/common/*.cpp) \
     $$files(src/server/*.cpp) \
     $$files(src/segment/*.cpp) \
@@ -344,6 +346,7 @@ HEADERS += \
     $$files(src/machine/*.h) \
     $$files(src/periph/*.h) \
     $$files(src/periph/motion_controller/*.h) \
+    $$files(src/periph/motion_controller/beamgo/*.h) \
     $$files(src/common/*.h) \
     $$files(third_party/QxPotrace/include/qxpotrace.h) \
     src/widgets/panels/laser-panel.h \
