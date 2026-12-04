@@ -138,6 +138,18 @@ TEST(GalvoLayerOverrides, TheGainScaleMultipliesTheTableInForce) {
   }
 }
 
+TEST(GalvoLayerOverrides, TheWaitAfterAParkIsGivenInMilliseconds) {
+  GalvoParams g = jobParams();
+  const double job_wait_us = g.block_start_delay_us;
+  // absent: the job's
+  applyGalvoLayerOverrides(g, QJsonObject{{"galvo_laser_off_delay", 300}});
+  EXPECT_EQ(g.block_start_delay_us, job_wait_us);
+  EXPECT_TRUE(applyGalvoLayerOverrides(g, QJsonObject{{"galvo_block_start_delay", 500}}).isEmpty());
+  EXPECT_DOUBLE_EQ(g.block_start_delay_us, 500000);
+  applyGalvoLayerOverrides(g, QJsonObject{{"galvo_block_start_delay", -3}});
+  EXPECT_DOUBLE_EQ(g.block_start_delay_us, 0);
+}
+
 TEST(GalvoLayerOverrides, JobOnlySettingsAreReportedAndIgnored) {
   GalvoParams g = jobParams();
   const QStringList unknown = applyGalvoLayerOverrides(

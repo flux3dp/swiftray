@@ -11,6 +11,7 @@ QStringList applyGalvoLayerOverrides(GalvoParams& g, const QJsonObject& o) {
       "galvo_end_skip_dots",      "galvo_end_skip_min_run",
       "galvo_end_skip_visit",     "galvo_short_run_off_factor",
       "galvo_list_end_wait",      "galvo_start_comp_gain_scale",
+      "galvo_block_start_delay",
   };
   QStringList unknown;
   for (auto it = o.constBegin(); it != o.constEnd(); ++it) {
@@ -80,6 +81,12 @@ QStringList applyGalvoLayerOverrides(GalvoParams& g, const QJsonObject& o) {
   }
   if (o.contains("galvo_list_end_wait")) {
     g.list_end_wait_us = qMax(0.0, o["galvo_list_end_wait"].toDouble(g.list_end_wait_us));
+  }
+  // ms here and us in the params, as in the job's. The wait is a block's, and
+  // a layer's blocks are written with the layer's params.
+  if (o.contains("galvo_block_start_delay")) {
+    g.block_start_delay_us =
+        qMax(0.0, o["galvo_block_start_delay"].toDouble(g.block_start_delay_us / 1000)) * 1000;
   }
   return unknown;
 }
