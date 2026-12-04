@@ -676,6 +676,8 @@ bool ToolpathExporterFcode::convertStack(const QList<LayerPtr>& layers,
   t.start();
   Q_ASSERT_X(!layers.empty(), "ToolpathExporterFcode", "Must input at least one layer");
   total_layer_cnt_ = layers.size();
+  galvo_gantry_at_.reset();
+  galvo_gantry_module_ = -1;
 
   progress_ = 0;
   dialog_ = dialog;
@@ -926,6 +928,12 @@ void ToolpathExporterFcode::convertLayer() {
   galvo_layer_parked_ = false;
   layer_module_ = support_info.MODULES ? LayerModule(current_layer_->module())
                                        : LayerModule::UNIVERSAL_LASER;
+  // A layer of another module moves the gantry on its own account (its work,
+  // or the transition to it): the last galvo park says nothing after that.
+  if (static_cast<int>(layer_module_) != galvo_gantry_module_) {
+    galvo_gantry_at_.reset();
+    galvo_gantry_module_ = static_cast<int>(layer_module_);
+  }
   is_printing_layer_ = is_printing_module(layer_module_);
   is_uv_layer_ = is_uv_module(layer_module_);
   is_laser_layer_ = !is_printing_layer_ && !is_uv_layer_;
@@ -1489,34 +1497,28 @@ void ToolpathExporterFcode::emitGalvoBlocks(
       }
       galvo_layer_parked_ = true;
       if (block.has_approach) {
-        // Every park is reached moving +Y and then +X, whichever way the
-        // gantry came from: it backs off on both axes, takes up Y, then X. An
-        // axis whose distance is zero is left out, and so is one whose
-        // approach would sit against the low end of the travel, where the
-        // gantry rebounds. No sync here: the moves run in order, and only the
-        // park itself has to have landed before the galvo board starts.
-        const double ax =
-            qMax(travel.left() + kGalvoBacklashTravelClearanceMm,
-                 centre.x() - config_.galvo_backlash_x);
-        const double ay =
-            qMax(travel.top() + kGalvoBacklashTravelClearanceMm,
-                 centre.y() - config_.galvo_backlash_y);
-        const bool back_x = config_.galvo_backlash_x > 0 &&
-                            ax < centre.x() - kGalvoSeamEpsilonMm;
-        const bool back_y = config_.galvo_backlash_y > 0 &&
-                            ay < centre.y() - kGalvoSeamEpsilonMm;
-        if (back_y) {
+        // Every park stands where moving +Y and then +X leaves the gantry.
+        // An axis backs off first only when it would otherwise arrive moving
+        // minus (generators/galvo-approach.h): Y, then X. No sync here: the
+        // moves run in order, and only the park itself has to have landed
+        // before the galvo board starts.
+        const GalvoApproach a = planGalvoApproach(
+            centre, galvo_gantry_at_, config_.galvo_backlash_x,
+            config_.galvo_backlash_y, travel, kGalvoBacklashTravelClearanceMm,
+            kGalvoSeamEpsilonMm);
+        if (a.back_y) {
           proc.moveto(NamedArgs()
-                          .rx(back_x ? ax : centre.x())
-                          .ry(ay)
+                          .rx(a.back_x ? a.ax : centre.x())
+                          .ry(a.ay)
                           .set_is_travel());
         }
-        if (back_x) {
-          proc.moveto(NamedArgs().rx(ax).ry(centre.y()).set_is_travel());
+        if (a.back_x) {
+          proc.moveto(NamedArgs().rx(a.ax).ry(centre.y()).set_is_travel());
         }
       }
       proc.moveto(NamedArgs().rx(centre.x()).ry(centre.y()).set_is_travel());
       proc.sync_grbl_motion(0);
+      galvo_gantry_at_ = centre;
     });
     galvo->beginList();
     if (blocks.size() > 1) {

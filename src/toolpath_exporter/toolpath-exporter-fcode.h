@@ -14,6 +14,7 @@
 #include "toolpath_exporter/factories/laser-raster-galvo.h"
 #include "toolpath_exporter/factories/laser-path.h"
 #include "toolpath_exporter/generators/fcode-generator.h"
+#include "toolpath_exporter/generators/galvo-approach.h"
 #include "toolpath_exporter/macros/base-macros.h"
 #include "layer.h"
 #include "shape/bitmap-shape.h"
@@ -394,6 +395,13 @@ class ToolpathExporterFcode : public QObject {
   bool layer_galvo_auto_ = false;
   /** A park of this layer has already been made (see Config::galvo_tile_pause). */
   bool galvo_layer_parked_ = false;
+  /**
+   * Where the last galvo park left the gantry, across the layers of one module;
+   * unknown at the start and after a layer of another module. The backlash
+   * approach of the next park goes by it (generators/galvo-approach.h).
+   */
+  std::optional<QPointF> galvo_gantry_at_;
+  int galvo_gantry_module_ = -1;
   std::vector<GalvoObjectCluster> galvo_clusters_;
   /**
    * Auto only: the objects that fit no single field, in factories of their
