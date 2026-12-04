@@ -2953,6 +2953,9 @@ static QSvgNode *createGNode(QSvgNode *parent,
         layer_config.fill_interval = getAttr(attributes, "data-fillInterval", default_config, "fillInterval", 0.0);
         layer_config.fill_angle = getAttr(attributes, "data-fillAngle", default_config, "fillAngle", 0.0);
         layer_config.fill_bidirectional = getAttr(attributes, "data-biDirectional", default_config, "biDirectional", 0) == 1;
+        layer_config.raster_unidirectional =
+            attributes.hasAttribute("data-biDirectional") &&
+            qRound(attributes.value("data-biDirectional").toDouble()) == 0;
         layer_config.fill_hatch = getAttr(attributes, "data-crossHatch", default_config, "crossHatch", 0) == 1;
         layer_config.fill_interleave = getAttr(attributes, "data-fillInterleave", default_config, "fillInterleave", 0) == 1;
         layer_config.fill_dwell_time = getAttr(attributes, "data-fillDwellTime", default_config, "fillDwellTime", 0);

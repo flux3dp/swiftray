@@ -204,6 +204,8 @@ double Layer::fillAngle() const { return fill_angle_; }
 
 bool Layer::fillBidirectional() const { return fill_bidirectional_; }
 
+bool Layer::rasterUnidirectional() const { return raster_unidirectional_; }
+
 bool Layer::fillHatch() const { return fill_hatch_; }
 
 bool Layer::fillInterleave() const { return fill_interleave_; }
@@ -377,6 +379,7 @@ void Layer::setParameters(const MySVG::BeamLayerConfig &config) {
   this->fill_interval_ = config.fill_interval;
   this->fill_angle_ = config.fill_angle;
   this->fill_bidirectional_ = config.fill_bidirectional;
+  this->raster_unidirectional_ = config.raster_unidirectional;
   this->fill_hatch_ = config.fill_hatch;
   this->fill_interleave_ = config.fill_interleave;
   this->fill_dwell_time_ = config.fill_dwell_time;
@@ -431,6 +434,7 @@ LayerPtr Layer::clone() {
   new_layer->module_ = this->module_;
   new_layer->galvo_tiling_ = this->galvo_tiling_;
   new_layer->galvo_overrides_ = this->galvo_overrides_;
+  new_layer->raster_unidirectional_ = this->raster_unidirectional_;
   new_layer->repeat_ = this->repeat_;
   new_layer->target_height_ = this->target_height_;
   new_layer->step_height_ = this->step_height_;

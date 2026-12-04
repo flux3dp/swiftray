@@ -130,6 +130,12 @@ public:
   double fillInterval() const;
   double fillAngle() const;
   bool fillBidirectional() const;
+  /**
+   * The layer's data-biDirectional was given and is off: a galvo raster then
+   * runs every row the same way instead of alternating. Without the attribute
+   * a raster alternates, as it always has.
+   */
+  bool rasterUnidirectional() const;
   bool fillHatch() const;
   bool fillInterleave() const;
   int fillDwellTime() const;
@@ -261,6 +267,7 @@ private:
   double fill_interval_;
   double fill_angle_;
   bool fill_bidirectional_;
+  bool raster_unidirectional_ = false;
   bool fill_hatch_;
   // UV heat mitigation, see ToolpathExporter::outputLayerFillGcode()
   bool fill_interleave_ = false;

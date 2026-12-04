@@ -75,6 +75,12 @@ class LaserRasterGalvoFactory : public BaseFactory {
    */
   struct Blend {
     bool active = false;
+    /**
+     * Every row is swept the same way (the layer's bi-directional switch is
+     * off): left to right, the beam jumping back between rows. Off, rows
+     * alternate.
+     */
+    bool unidirectional = false;
     /** Lattice step, mm: also the size of one nominal cell. */
     QSizeF step;
     /** Which cell this block is, and how far the lattice runs. */
