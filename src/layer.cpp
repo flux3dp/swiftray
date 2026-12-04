@@ -1,3 +1,4 @@
+#include <QJsonDocument>
 #include <QDebug>
 #include <layer.h>
 #include <shape/shape.h>
@@ -213,6 +214,8 @@ bool Layer::fillDwellAdaptive() const { return fill_dwell_adaptive_; }
 
 Layer::GalvoTiling Layer::galvoTiling() const { return galvo_tiling_; }
 
+const QJsonObject& Layer::galvoOverrides() const { return galvo_overrides_; }
+
 int Layer::dottingTime() const { return dotting_time_; }
 
 bool Layer::stlDotMode() const { return stl_dot_mode_; }
@@ -385,6 +388,10 @@ void Layer::setParameters(const MySVG::BeamLayerConfig &config) {
                             ? GalvoTiling::Object
                             : config.galvo_tiling == "grid" ? GalvoTiling::Grid
                                                             : GalvoTiling::Auto;
+  // Not an object, or not JSON at all: no overrides, the layer exports as the
+  // job says.
+  this->galvo_overrides_ =
+      QJsonDocument::fromJson(config.galvo_overrides.toUtf8()).object();
   this->dotting_time_ = config.dotting_time;
   this->stl_dot_mode_ = config.stl_dot_mode;
   this->stl_point_spacing_ = config.stl_point_spacing;
@@ -423,6 +430,7 @@ LayerPtr Layer::clone() {
   new_layer->color_ = this->color_;
   new_layer->module_ = this->module_;
   new_layer->galvo_tiling_ = this->galvo_tiling_;
+  new_layer->galvo_overrides_ = this->galvo_overrides_;
   new_layer->repeat_ = this->repeat_;
   new_layer->target_height_ = this->target_height_;
   new_layer->step_height_ = this->step_height_;

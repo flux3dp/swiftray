@@ -2,6 +2,7 @@
 #include "test_gui.h"
 #include "test_canvas.h"
 #include "test_galvo_dot_runs.h"
+#include "test_galvo_layer_overrides.h"
 #include "test_galvo_kpass_seams.h"
 #include "test_galvo_tone_curve.h"
 #include "test_laser_texture.h"

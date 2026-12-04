@@ -1,4 +1,5 @@
 #include "toolpath-exporter-fcode.h"
+#include "toolpath_exporter/generators/galvo-layer-overrides.h"
 #include "toolpath_exporter/factories/galvo-blue-noise.h"
 #include "toolpath_exporter/factories/laser.h"
 #include "toolpath_exporter/factories/printer-4c.h"
@@ -1715,6 +1716,17 @@ void ToolpathExporterFcode::prepareGalvoBitmaps() {
 void ToolpathExporterFcode::applyGalvoLayerParams() {
   GalvoParams& g = proc.galvo()->params();
   g = config_.galvo_params;  // start from the machine baseline every layer
+  // A parameter test coupon's layer carries its own values for some of them.
+  // Before the Mopa branch below, which switches the dot run handling off
+  // whatever a layer asks for.
+  if (!current_layer_->galvoOverrides().isEmpty()) {
+    const QStringList ignored =
+        applyGalvoLayerOverrides(g, current_layer_->galvoOverrides());
+    if (!ignored.isEmpty()) {
+      qWarning() << "[Export] layer" << current_layer_->name()
+                 << "galvo overrides not applied:" << ignored;
+    }
+  }
   g.mark_speed_mm_s = layer_path_speed_ / 60;  // mm/min -> mm/s
   g.power_pct = current_layer_->power();
   // Layer frequency is in kHz, so the period is 1000 / f microseconds. This is

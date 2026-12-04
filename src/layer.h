@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QDebug>
+#include <QJsonObject>
 #include <QMutex>
 #include <shape/shape.h>
 #include <meta/layer-parameters.h>
@@ -135,6 +136,11 @@ public:
   bool fillDwellAdaptive() const;
 
   GalvoTiling galvoTiling() const;
+  /**
+   * The layer's own galvo settings (data-galvoOverrides), empty for every
+   * layer but a parameter test coupon's: see galvo-layer-overrides.h.
+   */
+  const QJsonObject& galvoOverrides() const;
   int dottingTime() const;
   bool stlDotMode() const;
   double stlPointSpacing() const;
@@ -262,6 +268,7 @@ private:
   bool fill_dwell_adaptive_ = false;
 
   GalvoTiling galvo_tiling_ = GalvoTiling::Auto;
+  QJsonObject galvo_overrides_;
   int dotting_time_ = 0;
   // inner engraving (3D objects), see ToolpathExporter::stlEngraveKind()
   bool stl_dot_mode_ = true;

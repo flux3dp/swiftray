@@ -20,6 +20,7 @@ target_sources(Swiftray PRIVATE
   factories/workspace.cpp
   generators/fcode-generator.cpp
   generators/galvo-dot-runs.cpp
+  generators/galvo-layer-overrides.cpp
   generators/galvo-list.cpp
   macros/beamo2.cpp
   macros/prespray.cpp

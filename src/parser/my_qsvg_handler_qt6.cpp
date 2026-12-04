@@ -2986,6 +2986,7 @@ static QSvgNode *createGNode(QSvgNode *parent,
         layer_config.s_curve_jerk = getAttr(attributes, "data-scJerk", default_config, "scJerk", 0.0);
         // A string, which getAttr (double only) cannot read.
         layer_config.galvo_tiling = attributes.value("data-galvoTiling").toString();
+        layer_config.galvo_overrides = attributes.value("data-galvoOverrides").toString();
         layer_config.order_index = handler->nextLayerIndex();
         handler->setLayerConfig(node_addr, layer_config);
     }

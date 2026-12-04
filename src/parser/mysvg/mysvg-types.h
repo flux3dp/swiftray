@@ -129,6 +129,9 @@ namespace MySVG {
         // data-galvoTiling, kept as the raw string so a value this build does
         // not know falls back to the grid in Layer::setParameters.
         QString galvo_tiling;
+        // data-galvoOverrides: the layer's own galvo settings as a JSON object,
+        // raw; read in Layer::setParameters.
+        QString galvo_overrides;
     };
 
     enum ReadType {
