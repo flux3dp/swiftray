@@ -75,6 +75,13 @@ class LaserRasterGalvoFactory : public BaseFactory {
    */
   struct Blend {
     bool active = false;
+    /**
+     * The layer's One Way Engraving: every row is swept the same way, the
+     * beam jumping back between rows -- left to right, or right to left with
+     * Reverse Direction. Off, rows alternate.
+     */
+    bool one_way = false;
+    bool one_way_reversed = false;
     /** Lattice step, mm: also the size of one nominal cell. */
     QSizeF step;
     /** Which cell this block is, and how far the lattice runs. */

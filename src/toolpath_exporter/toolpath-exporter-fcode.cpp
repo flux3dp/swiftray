@@ -1534,6 +1534,10 @@ void ToolpathExporterFcode::emitGalvoBlocks(
       // overlap; this only says the lattice has more than one block to blend
       // between.
       blend.active = blocks.size() > 1;
+      // The layer's own switches, not the factory's one_way: that one is also
+      // forced on by settings a galvo layer does not have.
+      blend.one_way = current_layer_->isOneWayEngraving();
+      blend.one_way_reversed = current_layer_->isOneWayEngravingReversed();
       blend.step = config_.galvo_block_size;
       blend.col = block.col;
       blend.row = block.row;
