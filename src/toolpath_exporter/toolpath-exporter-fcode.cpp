@@ -1534,7 +1534,6 @@ void ToolpathExporterFcode::emitGalvoBlocks(
       // overlap; this only says the lattice has more than one block to blend
       // between.
       blend.active = blocks.size() > 1;
-      blend.unidirectional = current_layer_->rasterUnidirectional();
       blend.step = config_.galvo_block_size;
       blend.col = block.col;
       blend.row = block.row;

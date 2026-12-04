@@ -800,8 +800,7 @@ void LaserRasterGalvoFactory::emitBandDots(const Entry& entry,
     }
     // Serpentine on the row's own index plus the block's, as the simulator
     // does, so the sweep carries on in the direction it arrived.
-    const bool reversed =
-        !blend_.unidirectional && ((row + blend_.row) & 1) != 0;
+    const bool reversed = ((row + blend_.row) & 1) != 0;
     if (reversed) {
       std::reverse(cols.begin(), cols.end());
     }
@@ -950,8 +949,7 @@ void LaserRasterGalvoFactory::generate_task_code(float speed, int threshold,
       if (cancelled) {
         return;
       }
-      const bool reversed =
-          !blend_.unidirectional && ((first_line + line) & 1) != 0;
+      const bool reversed = ((first_line + line) & 1) != 0;
       emitLine(entry, line, threshold, reversed, transposed, speed);
     }
     if (!two_pass || entry.dots) {

@@ -93,10 +93,6 @@ namespace MySVG {
         double fill_interval;
         double fill_angle;
         bool fill_bidirectional;
-        // data-biDirectional present and 0: the layer asked for one direction.
-        // A galvo raster, which alternates by default, goes by this and not by
-        // fill_bidirectional, whose own default (absent = false) is a fill's.
-        bool raster_unidirectional = false;
         bool fill_hatch;
         // UV heat mitigation, see ToolpathExporter::outputLayerFillGcode()
         bool fill_interleave;   // engrave the scan lines in an interleaved order
