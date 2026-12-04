@@ -886,7 +886,8 @@ void ToolpathExporterFcode::outputBitmapFcode() {
   std::optional<SCurveParameters> s_curve_params;
   double s_curve_padding = NAN;
   double s_curve_a = NAN;
-  if (config_.enable_s_curve && current_layer_->sCurveEnable()) {
+  // High quality lowers the fill acceleration; s-curve would override it back up
+  if (config_.enable_s_curve && current_layer_->sCurveEnable() && !layer_is_high_quality_) {
     if (current_layer_->sCurveAMax() > 0 && current_layer_->sCurveJerk() > 0) {
       s_curve_params = SCurveParameters{current_layer_->sCurveA0(),
                                         current_layer_->sCurveAMax(),
