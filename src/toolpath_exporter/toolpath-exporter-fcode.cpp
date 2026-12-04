@@ -617,6 +617,8 @@ void ToolpathExporterFcode::convertLayer() {
   int laser_air_assist = -1;  // -1: not set (printing, uv)
   proc.set_is_main_task(true);
   if (is_printing_layer_ || is_uv_layer_) {
+    // Only set in preprocessLaserLayer; clear the previous laser layer's value
+    layer_is_high_quality_ = false;
     layer_color_ = get_color(current_layer_->color().name());
     convertPrintingLayer();
   } else {
@@ -724,7 +726,7 @@ void ToolpathExporterFcode::preprocessLaserLayer() {
   separately
   */
 
-  layer_is_high_quality_ = current_layer_->isHighQuality() && hardware_ == HardwareType::RF;
+  layer_is_high_quality_ = current_layer_->isHighQuality() && HIGH_QUALITY_FILL_ACC.contains(hardware_);
   int dpmm_y = current_layer_->dpmm() > 0 ? current_layer_->dpmm()
                                           : 10;  // fallback to medium
   int dpmm_x = qMin(dpmm_y, hw_profile.max_pixel_per_mm_x);
@@ -912,18 +914,13 @@ void ToolpathExporterFcode::outputBitmapFcode() {
   AccelerationData acc_override_object;
   if (config_.fill_acc.is_valid) {
     acc_override_object = config_.fill_acc;
-  } else if (hardware_ == HardwareType::RF) {
-    if (layer_is_high_quality_) {
-      // 0.8G
-      acc_override_object.is_valid = true;
-      acc_override_object.x = 8000;
-      acc_override_object.y = 2000;
-    } else if (layer_speed_ > 500 * 60 && layer_speed_ <= 1200 * 60) {
-      // 2.5G
-      acc_override_object.is_valid = true;
-      acc_override_object.x = 25000;
-      acc_override_object.y = 2000;
-    }
+  } else if (layer_is_high_quality_) {
+    acc_override_object = HIGH_QUALITY_FILL_ACC[hardware_];
+  } else if (hardware_ == HardwareType::RF && layer_speed_ > 500 * 60 && layer_speed_ <= 1200 * 60) {
+    // 2.5G
+    acc_override_object.is_valid = true;
+    acc_override_object.x = 25000;
+    acc_override_object.y = 2000;
   }
   if (!isnan(config_.z_acc)) {
     acc_override_object.is_valid = true;

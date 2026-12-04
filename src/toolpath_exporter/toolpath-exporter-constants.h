@@ -52,6 +52,17 @@ const QMap<HardwareType, AccelerationData> PATH_ACCELERATION_DATA = {
   }}
 };
 
+// Fill acceleration for layers with the high quality flag. A model listed here
+// supports high quality. Mirrors fluxclient/hw_profile/acceleration.py.
+const QMap<HardwareType, AccelerationData> HIGH_QUALITY_FILL_ACC = {
+  {HardwareType::RF, {
+    true, 8000, 2000
+  }},
+  {HardwareType::BM2, {
+    true, 4000
+  }}
+};
+
 const QMap<CollisionRegions, RegionData> REGIONS = {
   {CollisionRegions::FBM2_SLIDING_TABLE, {
     RegionType::PRINTER,
