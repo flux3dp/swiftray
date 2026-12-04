@@ -10,7 +10,7 @@ QStringList applyGalvoLayerOverrides(GalvoParams& g, const QJsonObject& o) {
       "galvo_start_comp_gain",    "galvo_start_comp_max",
       "galvo_end_skip_dots",      "galvo_end_skip_min_run",
       "galvo_end_skip_visit",     "galvo_short_run_off_factor",
-      "galvo_list_end_wait",
+      "galvo_list_end_wait",      "galvo_start_comp_gain_scale",
   };
   QStringList unknown;
   for (auto it = o.constBegin(); it != o.constEnd(); ++it) {
@@ -49,6 +49,17 @@ QStringList applyGalvoLayerOverrides(GalvoParams& g, const QJsonObject& o) {
                     "job's table is kept";
       if (o.contains("galvo_start_comp_idle")) unknown << "galvo_start_comp_idle";
       if (o.contains("galvo_start_comp_gain")) unknown << "galvo_start_comp_gain";
+    }
+  }
+  if (o.contains("galvo_start_comp_gain_scale")) {
+    // A layer-only key: the table in force (the job's, or the one this layer
+    // just gave) with every debt multiplied. A grid of test cells can then
+    // vary how much is made up with one number, where a table cannot be an
+    // axis. 0 owes nothing after a gap; the first run of a list still owes
+    // max_us.
+    const double scale = qMax(0.0, o["galvo_start_comp_gain_scale"].toDouble(1.0));
+    for (double& gain : runs.gain_us) {
+      gain *= scale;
     }
   }
   if (o.contains("galvo_start_comp_max")) {

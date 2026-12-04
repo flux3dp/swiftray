@@ -110,6 +110,34 @@ TEST(GalvoLayerOverrides, TheStartTableIsTakenWholeOrNotAtAll) {
 
 // A job's settings that are not a layer's to change come back, and leave the
 // rest of the object working.
+TEST(GalvoLayerOverrides, TheGainScaleMultipliesTheTableInForce) {
+  // on the job's table
+  GalvoParams g = jobParams();
+  const std::vector<double> idle = g.dot_runs.idle_ms;
+  const std::vector<double> gain = g.dot_runs.gain_us;
+  EXPECT_TRUE(applyGalvoLayerOverrides(g, QJsonObject{{"galvo_start_comp_gain_scale", 1.5}}).isEmpty());
+  EXPECT_EQ(g.dot_runs.idle_ms, idle);
+  ASSERT_EQ(g.dot_runs.gain_us.size(), gain.size());
+  for (size_t i = 0; i < gain.size(); ++i) {
+    EXPECT_DOUBLE_EQ(g.dot_runs.gain_us[i], gain[i] * 1.5);
+  }
+  EXPECT_EQ(g.dot_runs.max_us, 900);
+
+  // on a table the same layer gives, whatever order the keys come in
+  GalvoParams h = jobParams();
+  applyGalvoLayerOverrides(h, QJsonObject{{"galvo_start_comp_gain_scale", 0.5},
+                                           {"galvo_start_comp_idle", "1,2"},
+                                           {"galvo_start_comp_gain", "100,300"}});
+  EXPECT_EQ(h.dot_runs.gain_us, (std::vector<double>{50, 150}));
+
+  // never negative; 0 owes nothing after a gap
+  GalvoParams z = jobParams();
+  applyGalvoLayerOverrides(z, QJsonObject{{"galvo_start_comp_gain_scale", -2}});
+  for (double v : z.dot_runs.gain_us) {
+    EXPECT_EQ(v, 0);
+  }
+}
+
 TEST(GalvoLayerOverrides, JobOnlySettingsAreReportedAndIgnored) {
   GalvoParams g = jobParams();
   const QStringList unknown = applyGalvoLayerOverrides(
