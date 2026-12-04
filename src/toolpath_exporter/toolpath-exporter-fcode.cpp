@@ -485,6 +485,9 @@ void ToolpathExporterFcode::convertLayer() {
                                        : LayerModule::UNIVERSAL_LASER;
   is_printing_layer_ = is_printing_module(layer_module_);
   is_uv_layer_ = is_uv_module(layer_module_);
+  layer_is_high_quality_ = !is_printing_layer_ && !is_uv_layer_ &&
+                           current_layer_->isHighQuality() &&
+                           HIGH_QUALITY_FILL_ACC.contains(hardware_);
   is_laser_layer_ = !is_printing_layer_ && !is_uv_layer_;
   layer_pwm_scale_ = 1 - current_layer_->minPower() / current_layer_->power();
   if (layer_pwm_scale_ <= 0) {
@@ -502,7 +505,10 @@ void ToolpathExporterFcode::convertLayer() {
       layer_path_speed_ > config_.vector_speed_limit) {
     layer_path_speed_ = config_.vector_speed_limit;
   }
-  layer_backlash_ = config_.enable_custom_backlash
+  bool use_layer_backlash =
+      config_.enable_custom_backlash ||
+      (layer_is_high_quality_ && HIGH_QUALITY_LAYER_BACKLASH.contains(hardware_));
+  layer_backlash_ = use_layer_backlash
                         ? current_layer_->xBacklash()
                         : get_backlash_compensation(hardware_, layer_speed_, config_.expected_module);
   if (is_3d_task_) {
@@ -617,8 +623,6 @@ void ToolpathExporterFcode::convertLayer() {
   int laser_air_assist = -1;  // -1: not set (printing, uv)
   proc.set_is_main_task(true);
   if (is_printing_layer_ || is_uv_layer_) {
-    // Only set in preprocessLaserLayer; clear the previous laser layer's value
-    layer_is_high_quality_ = false;
     layer_color_ = get_color(current_layer_->color().name());
     convertPrintingLayer();
   } else {
@@ -726,7 +730,6 @@ void ToolpathExporterFcode::preprocessLaserLayer() {
   separately
   */
 
-  layer_is_high_quality_ = current_layer_->isHighQuality() && HIGH_QUALITY_FILL_ACC.contains(hardware_);
   int dpmm_y = current_layer_->dpmm() > 0 ? current_layer_->dpmm()
                                           : 10;  // fallback to medium
   int dpmm_x = qMin(dpmm_y, hw_profile.max_pixel_per_mm_x);
@@ -765,12 +768,13 @@ void ToolpathExporterFcode::preprocessLaserLayer() {
     this->onProgressChanged(v, a);
   };
   kwargs.split_bbox = config_.enable_segmentation;
+  bool force_one_way = layer_is_high_quality_ && HIGH_QUALITY_FORCE_ONE_WAY.contains(hardware_);
   kwargs.one_way = current_layer_->isOneWayEngraving() ||
-                   layer_is_high_quality_ ||
+                   force_one_way ||
                    (config_.enable_diode && current_layer_->isUseDiode() &&
                     config_.is_diode_one_way_engraving);
   kwargs.one_way_reversed = current_layer_->isOneWayEngravingReversed();
-  if (layer_is_high_quality_ && !current_layer_->isOneWayEngraving()) {
+  if (force_one_way && !current_layer_->isOneWayEngraving()) {
     qInfo() << "High quality: force one-way engraving";
   }
   kwargs.fg_pwm_limit = hw_profile.fg_pwm_limit;
