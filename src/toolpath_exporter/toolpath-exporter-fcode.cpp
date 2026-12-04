@@ -342,7 +342,7 @@ void ToolpathExporterFcode::parseParam(const QJsonObject& param) {
     // The block displacement follows the lens; a caller that has a better
     // number for its own machine sends galvo_block and overrides this.
     config_.galvo_block_size = get_galvo_block_size(config_.galvo_field_mm);
-    config_.galvo_travel_speed = param["galvo_ts"].toDouble(3000);
+    config_.galvo_travel_speed = param["galvo_ts"].toDouble(6000);
     if (param.contains("galvo_boundary")) {
       const QJsonObject b = param["galvo_boundary"].toObject();
       config_.galvo_boundary = InwardRect{
