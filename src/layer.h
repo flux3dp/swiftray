@@ -136,6 +136,9 @@ public:
   double laserFrequency() const;
   int dpmm() const;
   bool isHighQuality() const;
+  bool backlashOverride() const;
+  double minPadding() const;
+  bool minPaddingOverride() const;
   bool hasTexture() const;
   int textureMode() const;
   double textureRandomIntensity() const;
@@ -263,6 +266,9 @@ private:
   double laser_frequency_ = 0;  // kHz, 0 for machine default
   int dpmm_ = 0;
   bool is_high_quality_ = false;
+  bool backlash_override_ = false;
+  double min_padding_ = 0;  // mm
+  bool min_padding_override_ = false;
   // Laser engraving texture
   bool has_texture_ = false;
   int texture_mode_ = 1;  // 1 = random noise, 2 = angled stripes

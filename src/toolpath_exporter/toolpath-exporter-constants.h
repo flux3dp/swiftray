@@ -67,9 +67,12 @@ const QMap<HardwareType, AccelerationData> HIGH_QUALITY_FILL_ACC = {
 // Models whose high quality layers are always engraved one-way
 const QSet<HardwareType> HIGH_QUALITY_FORCE_ONE_WAY = {HardwareType::RF};
 
-// Models whose high quality layers use the layer's own backlash instead of the
-// speed-based default
-const QSet<HardwareType> HIGH_QUALITY_LAYER_BACKLASH = {HardwareType::BM2};
+// Min padding in mm for layers with the high quality flag, models not listed
+// use HIGH_QUALITY_MIN_PADDING_DEFAULT
+const QMap<HardwareType, double> HIGH_QUALITY_MIN_PADDING = {
+  {HardwareType::BM2, 20},
+};
+const double HIGH_QUALITY_MIN_PADDING_DEFAULT = 10;
 
 const QMap<CollisionRegions, RegionData> REGIONS = {
   {CollisionRegions::FBM2_SLIDING_TABLE, {

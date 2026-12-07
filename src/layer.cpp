@@ -243,6 +243,12 @@ int Layer::dpmm() const { return dpmm_; }
 
 bool Layer::isHighQuality() const { return is_high_quality_; }
 
+bool Layer::backlashOverride() const { return backlash_override_; }
+
+double Layer::minPadding() const { return min_padding_; }
+
+bool Layer::minPaddingOverride() const { return min_padding_override_; }
+
 bool Layer::hasTexture() const { return has_texture_; }
 
 int Layer::textureMode() const { return texture_mode_; }
@@ -392,6 +398,9 @@ void Layer::setParameters(const MySVG::BeamLayerConfig &config) {
   this->laser_frequency_ = config.laser_frequency;
   this->dpmm_ = config.dpmm;
   this->is_high_quality_ = config.is_high_quality;
+  this->backlash_override_ = config.backlash_override;
+  this->min_padding_ = config.min_padding;
+  this->min_padding_override_ = config.min_padding_override;
   this->has_texture_ = config.texture;
   this->texture_mode_ = config.texture_mode;
   this->texture_random_intensity_ = config.texture_random_intensity;
@@ -420,6 +429,9 @@ LayerPtr Layer::clone() {
   new_layer->multipass_ = this->multipass_;
   new_layer->x_backlash_ = this->x_backlash_;
   new_layer->is_high_quality_ = this->is_high_quality_;
+  new_layer->backlash_override_ = this->backlash_override_;
+  new_layer->min_padding_ = this->min_padding_;
+  new_layer->min_padding_override_ = this->min_padding_override_;
   new_layer->has_texture_ = this->has_texture_;
   new_layer->texture_mode_ = this->texture_mode_;
   new_layer->texture_random_intensity_ = this->texture_random_intensity_;

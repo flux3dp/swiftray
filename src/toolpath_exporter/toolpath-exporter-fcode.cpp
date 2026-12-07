@@ -506,11 +506,11 @@ void ToolpathExporterFcode::convertLayer() {
     layer_path_speed_ = config_.vector_speed_limit;
   }
   bool use_layer_backlash =
-      config_.enable_custom_backlash ||
-      (layer_is_high_quality_ && HIGH_QUALITY_LAYER_BACKLASH.contains(hardware_));
+      config_.enable_custom_backlash || current_layer_->backlashOverride();
   layer_backlash_ = use_layer_backlash
                         ? current_layer_->xBacklash()
-                        : get_backlash_compensation(hardware_, layer_speed_, config_.expected_module);
+                        : get_backlash_compensation(hardware_, layer_speed_, config_.expected_module,
+                                                    layer_is_high_quality_, layer_module_);
   if (is_3d_task_) {
     // curve_engraving_z_speed_limit
     double curve_z_limit = current_layer_->ceZLimit();
@@ -948,6 +948,11 @@ void ToolpathExporterFcode::outputBitmapFcode() {
   double min_padding = isnan(config_.min_engraving_padding)
                            ? get_default_min_padding(hardware_, layer_module_, config_.expected_module, layer_is_high_quality_)
                            : config_.min_engraving_padding;
+  // the layer's own value replaces the default with the override flag, and
+  // can only raise it without
+  min_padding = current_layer_->minPaddingOverride()
+                    ? current_layer_->minPadding()
+                    : qMax(min_padding, current_layer_->minPadding());
 
   double padding_dist =
       get_padding_dist(min_padding, layer_speed_ / 60, padding_acc);
@@ -1126,6 +1131,11 @@ void ToolpathExporterFcode::convertPrintingLayer() {
   } else {
     min_padding = get_default_min_padding(hardware_, layer_module_, config_.expected_module);
   }
+  // the layer's own value replaces the default with the override flag, and
+  // can only raise it without
+  min_padding = current_layer_->minPaddingOverride()
+                    ? current_layer_->minPadding()
+                    : qMax(min_padding, current_layer_->minPadding());
 
   GenerateTaskKwargs printing_kwargs;
   printing_kwargs.reverse_y = config_.is_reverse_engraving;

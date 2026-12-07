@@ -126,7 +126,9 @@ HardwareType model_to_hardware_type(const QString& hw_name);
 double get_backlash_compensation(
     HardwareType hw_type,
     double speed,
-    MachineModules machine_module = MachineModules::NONE);
+    MachineModules machine_module = MachineModules::NONE,
+    bool is_high_quality = false,
+    LayerModule layer_module = LayerModule::NONE);
 float get_laser_delay(HardwareType hw_type, int watt, float speed);
 bool is_printing_module(LayerModule module);
 bool is_uv_module(LayerModule module);
