@@ -778,7 +778,9 @@ double get_backlash_compensation(HardwareType hw_type,
     if (is_high_quality) {
       // keep in sync with fluxclient get_backlash_compensation and Beam Studio
       // getHighQualityBacklash
-      double value = speed_mm_s <= 100 ? 0.08 : speed_mm_s < 200 ? 0.16 : 0.24;
+      // 0.08 more per 100 mm/s step, at most 0.32; in hundredths so the steps
+      // stay exact
+      double value = (qMin(std::floor(speed_mm_s / 100), 3.0) + 1) * 8 / 100;
       // the fixed 1064 value was not tuned for higher speeds, so it only acts
       // as a floor here
       return is_1064 ? qMax(value, 0.1) : value;
