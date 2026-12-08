@@ -635,7 +635,8 @@ QSet<CollisionRegions> check_intersection(
     double acc,
     QMap<LayerModule, QPointF> module_offsets,
     double min_printing_padding,
-    double min_engraving_padding) {
+    double min_engraving_padding,
+    MachineModules machine_module) {
   if (hardware != HardwareType::BM2) {
     return {};
   }
@@ -672,8 +673,15 @@ QSet<CollisionRegions> check_intersection(
                 bbox_data[2].toDouble() / ppmm, bbox_data[3].toDouble() / ppmm);
     double acc_dist = 0;
     if (layer->type() != Layer::Type::Line) {
-      double min_padding = is_printing ? min_printing_padding : min_engraving_padding;
       double speed = is_printing ? layer->printingSpeed() : layer->speed();
+      // the same padding the export runs with; BM2 has no uv module
+      double min_padding = get_min_padding(
+          hardware, module, machine_module,
+          !is_printing && layer->isHighQuality() &&
+              HIGH_QUALITY_FILL_ACC.contains(hardware),
+          speed * 60,
+          is_printing ? min_printing_padding : min_engraving_padding,
+          layer->minPadding(), layer->minPaddingOverride());
       acc_dist = get_padding_dist(min_padding, speed, acc);
     }
     double min_x = bbox.x() - offset.x();
@@ -877,10 +885,17 @@ InwardRect get_boundary(HardwareType hw_type, LayerModule layer_module) {
 double get_default_min_padding(HardwareType hw_type,
                                LayerModule layer_module,
                                MachineModules machine_module,
-                               bool is_high_quality) {
+                               bool is_high_quality,
+                               double speed) {
   double value = is_high_quality
                      ? HIGH_QUALITY_MIN_PADDING.value(hw_type, HIGH_QUALITY_MIN_PADDING_DEFAULT)
                      : 0;
+  // keep in sync with fluxclient get_default_min_padding and Beam Studio
+  // getHighQualityMinPadding; speed in mm/min
+  if (is_high_quality && hw_type == HardwareType::BM2 &&
+      speed >= HIGH_QUALITY_FAST_SPEED * 60) {
+    value = HIGH_QUALITY_FAST_MIN_PADDING;
+  }
   double hardware_padding = HARDWARE_MIN_PADDING.value(hw_type, 0);
   value = qMax(value, hardware_padding);
   double machine_module_padding = MACHINE_MODULE_MIN_PADDING.value(machine_module, 0);
@@ -889,6 +904,31 @@ double get_default_min_padding(HardwareType hw_type,
     return value;
   }
   return qMax(value, MIN_PADDING.value(layer_module, 0));
+}
+
+/**
+ * Min padding (mm) a layer runs with; the export and the collision check both
+ * use it. The task's value (mep / mpp: dev settings, fbb2 pass through, NAN
+ * when not sent) replaces the default; the layer's own value replaces both with
+ * its override flag, and can only raise them without.
+ * @param speed in mm/min
+ */
+double get_min_padding(HardwareType hw_type,
+                       LayerModule layer_module,
+                       MachineModules machine_module,
+                       bool is_high_quality,
+                       double speed,
+                       double task_min_padding,
+                       double layer_min_padding,
+                       bool layer_override) {
+  if (layer_override) {
+    return layer_min_padding;
+  }
+  double value = isnan(task_min_padding)
+                     ? get_default_min_padding(hw_type, layer_module, machine_module,
+                                               is_high_quality, speed)
+                     : task_min_padding;
+  return qMax(value, layer_min_padding);
 }
 
 /**

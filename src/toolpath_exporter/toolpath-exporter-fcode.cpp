@@ -348,7 +348,7 @@ bool ToolpathExporterFcode::convertStack(const QList<LayerPtr>& layers,
       QSet<CollisionRegions> res = check_intersection(
           layers, hardware_, all_modules_, config_.padding_acc,
           config_.module_offsets, config_.min_printing_padding,
-          config_.min_engraving_padding);
+          config_.min_engraving_padding, config_.expected_module);
       if (!res.contains(CollisionRegions::FBM2_SLIDING_TABLE)) {
         macros->set_should_retract_table(false);
       }
@@ -945,14 +945,10 @@ void ToolpathExporterFcode::outputBitmapFcode() {
     }
   }
 
-  double min_padding = isnan(config_.min_engraving_padding)
-                           ? get_default_min_padding(hardware_, layer_module_, config_.expected_module, layer_is_high_quality_)
-                           : config_.min_engraving_padding;
-  // the layer's own value replaces the default with the override flag, and
-  // can only raise it without
-  min_padding = current_layer_->minPaddingOverride()
-                    ? current_layer_->minPadding()
-                    : qMax(min_padding, current_layer_->minPadding());
+  double min_padding = get_min_padding(
+      hardware_, layer_module_, config_.expected_module, layer_is_high_quality_,
+      layer_speed_, config_.min_engraving_padding, current_layer_->minPadding(),
+      current_layer_->minPaddingOverride());
 
   double padding_dist =
       get_padding_dist(min_padding, layer_speed_ / 60, padding_acc);
@@ -1125,17 +1121,10 @@ void ToolpathExporterFcode::convertPrintingLayer() {
   }
 
   double right_padding = is_uv_layer_ ? current_layer_->rightPadding() : 0;
-  double min_padding;
-  if (!isnan(config_.min_printing_padding)) {
-    min_padding = config_.min_printing_padding;
-  } else {
-    min_padding = get_default_min_padding(hardware_, layer_module_, config_.expected_module);
-  }
-  // the layer's own value replaces the default with the override flag, and
-  // can only raise it without
-  min_padding = current_layer_->minPaddingOverride()
-                    ? current_layer_->minPadding()
-                    : qMax(min_padding, current_layer_->minPadding());
+  double min_padding = get_min_padding(
+      hardware_, layer_module_, config_.expected_module, false, layer_speed_,
+      config_.min_printing_padding, current_layer_->minPadding(),
+      current_layer_->minPaddingOverride());
 
   GenerateTaskKwargs printing_kwargs;
   printing_kwargs.reverse_y = config_.is_reverse_engraving;

@@ -73,6 +73,9 @@ const QMap<HardwareType, double> HIGH_QUALITY_MIN_PADDING = {
   {HardwareType::BM2, 20},
 };
 const double HIGH_QUALITY_MIN_PADDING_DEFAULT = 10;
+// BM2 high quality layers from this speed (mm/s) need a longer run-up
+const double HIGH_QUALITY_FAST_SPEED = 300;
+const double HIGH_QUALITY_FAST_MIN_PADDING = 30;
 
 const QMap<CollisionRegions, RegionData> REGIONS = {
   {CollisionRegions::FBM2_SLIDING_TABLE, {
