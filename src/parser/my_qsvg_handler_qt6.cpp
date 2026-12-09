@@ -2974,6 +2974,9 @@ static QSvgNode *createGNode(QSvgNode *parent,
         layer_config.laser_frequency = getAttr(attributes, "data-laserFrequency", default_config, "laserFrequency", 0.0);
         layer_config.dpmm = getAttr(attributes, "data-dpmm", default_config, "dpmm", 0);
         layer_config.is_high_quality = getAttr(attributes, "data-highQuality", default_config, "highQuality", 0) == 1;
+        layer_config.backlash_override = getAttr(attributes, "data-backlashOverride", default_config, "backlashOverride", 0) == 1;
+        layer_config.min_padding = getAttr(attributes, "data-minPadding", default_config, "minPadding", 0.0);
+        layer_config.min_padding_override = getAttr(attributes, "data-minPaddingOverride", default_config, "minPaddingOverride", 0) == 1;
         layer_config.texture = getAttr(attributes, "data-texture", default_config, "texture", 0) == 1;
         layer_config.texture_mode = getAttr(attributes, "data-textureMode", default_config, "textureMode", 1);
         layer_config.texture_random_intensity = getAttr(attributes, "data-textureRandomIntensity", default_config, "textureRandomIntensity", 30.0);

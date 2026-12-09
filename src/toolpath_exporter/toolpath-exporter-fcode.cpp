@@ -348,7 +348,7 @@ bool ToolpathExporterFcode::convertStack(const QList<LayerPtr>& layers,
       QSet<CollisionRegions> res = check_intersection(
           layers, hardware_, all_modules_, config_.padding_acc,
           config_.module_offsets, config_.min_printing_padding,
-          config_.min_engraving_padding);
+          config_.min_engraving_padding, config_.expected_module);
       if (!res.contains(CollisionRegions::FBM2_SLIDING_TABLE)) {
         macros->set_should_retract_table(false);
       }
@@ -485,6 +485,9 @@ void ToolpathExporterFcode::convertLayer() {
                                        : LayerModule::UNIVERSAL_LASER;
   is_printing_layer_ = is_printing_module(layer_module_);
   is_uv_layer_ = is_uv_module(layer_module_);
+  layer_is_high_quality_ = !is_printing_layer_ && !is_uv_layer_ &&
+                           current_layer_->isHighQuality() &&
+                           HIGH_QUALITY_FILL_ACC.contains(hardware_);
   is_laser_layer_ = !is_printing_layer_ && !is_uv_layer_;
   layer_pwm_scale_ = 1 - current_layer_->minPower() / current_layer_->power();
   if (layer_pwm_scale_ <= 0) {
@@ -502,9 +505,12 @@ void ToolpathExporterFcode::convertLayer() {
       layer_path_speed_ > config_.vector_speed_limit) {
     layer_path_speed_ = config_.vector_speed_limit;
   }
-  layer_backlash_ = config_.enable_custom_backlash
+  bool use_layer_backlash =
+      config_.enable_custom_backlash || current_layer_->backlashOverride();
+  layer_backlash_ = use_layer_backlash
                         ? current_layer_->xBacklash()
-                        : get_backlash_compensation(hardware_, layer_speed_, config_.expected_module);
+                        : get_backlash_compensation(hardware_, layer_speed_, config_.expected_module,
+                                                    layer_is_high_quality_, layer_module_);
   if (is_3d_task_) {
     // curve_engraving_z_speed_limit
     double curve_z_limit = current_layer_->ceZLimit();
@@ -724,7 +730,6 @@ void ToolpathExporterFcode::preprocessLaserLayer() {
   separately
   */
 
-  layer_is_high_quality_ = current_layer_->isHighQuality() && hardware_ == HardwareType::RF;
   int dpmm_y = current_layer_->dpmm() > 0 ? current_layer_->dpmm()
                                           : 10;  // fallback to medium
   int dpmm_x = qMin(dpmm_y, hw_profile.max_pixel_per_mm_x);
@@ -763,12 +768,13 @@ void ToolpathExporterFcode::preprocessLaserLayer() {
     this->onProgressChanged(v, a);
   };
   kwargs.split_bbox = config_.enable_segmentation;
+  bool force_one_way = layer_is_high_quality_ && HIGH_QUALITY_FORCE_ONE_WAY.contains(hardware_);
   kwargs.one_way = current_layer_->isOneWayEngraving() ||
-                   layer_is_high_quality_ ||
+                   force_one_way ||
                    (config_.enable_diode && current_layer_->isUseDiode() &&
                     config_.is_diode_one_way_engraving);
   kwargs.one_way_reversed = current_layer_->isOneWayEngravingReversed();
-  if (layer_is_high_quality_ && !current_layer_->isOneWayEngraving()) {
+  if (force_one_way && !current_layer_->isOneWayEngraving()) {
     qInfo() << "High quality: force one-way engraving";
   }
   kwargs.fg_pwm_limit = hw_profile.fg_pwm_limit;
@@ -886,7 +892,8 @@ void ToolpathExporterFcode::outputBitmapFcode() {
   std::optional<SCurveParameters> s_curve_params;
   double s_curve_padding = NAN;
   double s_curve_a = NAN;
-  if (config_.enable_s_curve && current_layer_->sCurveEnable()) {
+  // High quality lowers the fill acceleration; s-curve would override it back up
+  if (config_.enable_s_curve && current_layer_->sCurveEnable() && !layer_is_high_quality_) {
     if (current_layer_->sCurveAMax() > 0 && current_layer_->sCurveJerk() > 0) {
       s_curve_params = SCurveParameters{current_layer_->sCurveA0(),
                                         current_layer_->sCurveAMax(),
@@ -911,18 +918,13 @@ void ToolpathExporterFcode::outputBitmapFcode() {
   AccelerationData acc_override_object;
   if (config_.fill_acc.is_valid) {
     acc_override_object = config_.fill_acc;
-  } else if (hardware_ == HardwareType::RF) {
-    if (layer_is_high_quality_) {
-      // 0.8G
-      acc_override_object.is_valid = true;
-      acc_override_object.x = 8000;
-      acc_override_object.y = 2000;
-    } else if (layer_speed_ > 500 * 60 && layer_speed_ <= 1200 * 60) {
-      // 2.5G
-      acc_override_object.is_valid = true;
-      acc_override_object.x = 25000;
-      acc_override_object.y = 2000;
-    }
+  } else if (layer_is_high_quality_) {
+    acc_override_object = HIGH_QUALITY_FILL_ACC[hardware_];
+  } else if (hardware_ == HardwareType::RF && layer_speed_ > 500 * 60 && layer_speed_ <= 1200 * 60) {
+    // 2.5G
+    acc_override_object.is_valid = true;
+    acc_override_object.x = 25000;
+    acc_override_object.y = 2000;
   }
   if (!isnan(config_.z_acc)) {
     acc_override_object.is_valid = true;
@@ -943,9 +945,10 @@ void ToolpathExporterFcode::outputBitmapFcode() {
     }
   }
 
-  double min_padding = isnan(config_.min_engraving_padding)
-                           ? get_default_min_padding(hardware_, layer_module_, config_.expected_module, layer_is_high_quality_)
-                           : config_.min_engraving_padding;
+  double min_padding = get_min_padding(
+      hardware_, layer_module_, config_.expected_module, layer_is_high_quality_,
+      layer_speed_, config_.min_engraving_padding, current_layer_->minPadding(),
+      current_layer_->minPaddingOverride());
 
   double padding_dist =
       get_padding_dist(min_padding, layer_speed_ / 60, padding_acc);
@@ -1118,12 +1121,10 @@ void ToolpathExporterFcode::convertPrintingLayer() {
   }
 
   double right_padding = is_uv_layer_ ? current_layer_->rightPadding() : 0;
-  double min_padding;
-  if (!isnan(config_.min_printing_padding)) {
-    min_padding = config_.min_printing_padding;
-  } else {
-    min_padding = get_default_min_padding(hardware_, layer_module_, config_.expected_module);
-  }
+  double min_padding = get_min_padding(
+      hardware_, layer_module_, config_.expected_module, false, layer_speed_,
+      config_.min_printing_padding, current_layer_->minPadding(),
+      current_layer_->minPaddingOverride());
 
   GenerateTaskKwargs printing_kwargs;
   printing_kwargs.reverse_y = config_.is_reverse_engraving;

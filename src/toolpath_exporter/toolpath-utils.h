@@ -119,14 +119,17 @@ QSet<CollisionRegions> check_intersection(
     QSet<LayerModule> all_modules,
     double acc,
     QMap<LayerModule, QPointF> module_offsets,
-    double min_printing_padding = 0,
-    double min_engraving_padding = 0);
+    double min_printing_padding = NAN,
+    double min_engraving_padding = NAN,
+    MachineModules machine_module = MachineModules::NONE);
 
 HardwareType model_to_hardware_type(const QString& hw_name);
 double get_backlash_compensation(
     HardwareType hw_type,
     double speed,
-    MachineModules machine_module = MachineModules::NONE);
+    MachineModules machine_module = MachineModules::NONE,
+    bool is_high_quality = false,
+    LayerModule layer_module = LayerModule::NONE);
 float get_laser_delay(HardwareType hw_type, int watt, float speed);
 bool is_printing_module(LayerModule module);
 bool is_uv_module(LayerModule module);
@@ -136,7 +139,16 @@ double get_default_min_padding(
     HardwareType hw_type,
     LayerModule layer_module,
     MachineModules machine_module = MachineModules::NONE,
-    bool is_high_quality = false);
+    bool is_high_quality = false,
+    double speed = 0);
+double get_min_padding(HardwareType hw_type,
+                       LayerModule layer_module,
+                       MachineModules machine_module,
+                       bool is_high_quality,
+                       double speed,
+                       double task_min_padding,
+                       double layer_min_padding,
+                       bool layer_override);
 
 double get_padding_dist(double min_padding, float speed, float acc);
 

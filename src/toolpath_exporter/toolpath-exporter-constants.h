@@ -3,6 +3,7 @@
 #include "toolpath-exporter-types.h"
 #include <QMap>
 #include <QPointF>
+#include <QSet>
 #include <QString>
 
 constexpr float CANVAS_MM_RATIO = 10.0;
@@ -51,6 +52,30 @@ const QMap<HardwareType, AccelerationData> PATH_ACCELERATION_DATA = {
     true, 1000, 1000
   }}
 };
+
+// Fill acceleration for layers with the high quality flag. A model listed here
+// supports high quality. Mirrors fluxclient/hw_profile/acceleration.py.
+const QMap<HardwareType, AccelerationData> HIGH_QUALITY_FILL_ACC = {
+  {HardwareType::RF, {
+    true, 8000, 2000
+  }},
+  {HardwareType::BM2, {
+    true, 4000
+  }}
+};
+
+// Models whose high quality layers are always engraved one-way
+const QSet<HardwareType> HIGH_QUALITY_FORCE_ONE_WAY = {HardwareType::RF};
+
+// Min padding in mm for layers with the high quality flag, models not listed
+// use HIGH_QUALITY_MIN_PADDING_DEFAULT
+const QMap<HardwareType, double> HIGH_QUALITY_MIN_PADDING = {
+  {HardwareType::BM2, 20},
+};
+const double HIGH_QUALITY_MIN_PADDING_DEFAULT = 10;
+// BM2 high quality layers from this speed (mm/s) need a longer run-up
+const double HIGH_QUALITY_FAST_SPEED = 300;
+const double HIGH_QUALITY_FAST_MIN_PADDING = 30;
 
 const QMap<CollisionRegions, RegionData> REGIONS = {
   {CollisionRegions::FBM2_SLIDING_TABLE, {

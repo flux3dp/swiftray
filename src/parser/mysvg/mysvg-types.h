@@ -109,6 +109,10 @@ namespace MySVG {
         double laser_frequency;  // kHz, 0 for machine default
         int dpmm;
         bool is_high_quality;
+        bool backlash_override;  // use the layer's backlash instead of the default one
+        double min_padding;  // mm
+        // the layer's min padding replaces the default one, without it the larger of the two is used
+        bool min_padding_override;
         // Laser engraving texture
         bool texture;
         int texture_mode;  // 1 = random noise, 2 = angled stripes

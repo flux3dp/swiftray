@@ -635,7 +635,8 @@ QSet<CollisionRegions> check_intersection(
     double acc,
     QMap<LayerModule, QPointF> module_offsets,
     double min_printing_padding,
-    double min_engraving_padding) {
+    double min_engraving_padding,
+    MachineModules machine_module) {
   if (hardware != HardwareType::BM2) {
     return {};
   }
@@ -672,8 +673,15 @@ QSet<CollisionRegions> check_intersection(
                 bbox_data[2].toDouble() / ppmm, bbox_data[3].toDouble() / ppmm);
     double acc_dist = 0;
     if (layer->type() != Layer::Type::Line) {
-      double min_padding = is_printing ? min_printing_padding : min_engraving_padding;
       double speed = is_printing ? layer->printingSpeed() : layer->speed();
+      // the same padding the export runs with; BM2 has no uv module
+      double min_padding = get_min_padding(
+          hardware, module, machine_module,
+          !is_printing && layer->isHighQuality() &&
+              HIGH_QUALITY_FILL_ACC.contains(hardware),
+          speed * 60,
+          is_printing ? min_printing_padding : min_engraving_padding,
+          layer->minPadding(), layer->minPaddingOverride());
       acc_dist = get_padding_dist(min_padding, speed, acc);
     }
     double min_x = bbox.x() - offset.x();
@@ -742,12 +750,18 @@ HardwareType model_to_hardware_type(const QString& model) {
 }
 
 /**
+ * Default backlash compensation, used unless the layer overrides it.
  * @param speed speed in mm/min
+ * @param is_high_quality the layer has the high quality flag on a model that
+ *   supports it; its lower fill acceleration needs a smaller value than the
+ *   normal table
  * @return backlash compensation in mm
  */
 double get_backlash_compensation(HardwareType hw_type,
                                  double speed,
-                                 MachineModules machine_module) {
+                                 MachineModules machine_module,
+                                 bool is_high_quality,
+                                 LayerModule layer_module) {
   double speed_mm_s = speed / 60;
   if (hw_type == HardwareType::Ador) {
     if (speed_mm_s >= 325)
@@ -760,6 +774,20 @@ double get_backlash_compensation(HardwareType hw_type,
       return 0.1;
     return 0;
   } else if (hw_type == HardwareType::BM2) {
+    bool is_1064 = machine_module == MachineModules::LASER_1064 ||
+                   layer_module == LayerModule::LASER_1064;
+    // before the 4C table: a high quality layer keeps its own values with the
+    // 4C add-on
+    if (is_high_quality) {
+      // keep in sync with fluxclient get_backlash_compensation and Beam Studio
+      // getHighQualityBacklash
+      // 0.08 more per 100 mm/s step, at most 0.32; in hundredths so the steps
+      // stay exact
+      double value = (qMin(std::floor(speed_mm_s / 100), 3.0) + 1) * 8 / 100;
+      // the fixed 1064 value was not tuned for higher speeds, so it only acts
+      // as a floor here
+      return is_1064 ? qMax(value, 0.1) : value;
+    }
     if (machine_module == MachineModules::PRINTER_4C) {
       if (speed_mm_s >= 500)
         return 0.3;
@@ -767,7 +795,7 @@ double get_backlash_compensation(HardwareType hw_type,
         return 0.2;
       return 0;
     }
-    if (machine_module == MachineModules::LASER_1064) {
+    if (is_1064) {
       return 0.1;
     }
     if (speed_mm_s >= 350)
@@ -859,8 +887,17 @@ InwardRect get_boundary(HardwareType hw_type, LayerModule layer_module) {
 double get_default_min_padding(HardwareType hw_type,
                                LayerModule layer_module,
                                MachineModules machine_module,
-                               bool is_high_quality) {
-  double value = is_high_quality ? 10 : 0;
+                               bool is_high_quality,
+                               double speed) {
+  double value = is_high_quality
+                     ? HIGH_QUALITY_MIN_PADDING.value(hw_type, HIGH_QUALITY_MIN_PADDING_DEFAULT)
+                     : 0;
+  // keep in sync with fluxclient get_default_min_padding and Beam Studio
+  // getHighQualityMinPadding; speed in mm/min
+  if (is_high_quality && hw_type == HardwareType::BM2 &&
+      speed >= HIGH_QUALITY_FAST_SPEED * 60) {
+    value = HIGH_QUALITY_FAST_MIN_PADDING;
+  }
   double hardware_padding = HARDWARE_MIN_PADDING.value(hw_type, 0);
   value = qMax(value, hardware_padding);
   double machine_module_padding = MACHINE_MODULE_MIN_PADDING.value(machine_module, 0);
@@ -869,6 +906,31 @@ double get_default_min_padding(HardwareType hw_type,
     return value;
   }
   return qMax(value, MIN_PADDING.value(layer_module, 0));
+}
+
+/**
+ * Min padding (mm) a layer runs with; the export and the collision check both
+ * use it. The task's value (mep / mpp: dev settings, fbb2 pass through, NAN
+ * when not sent) replaces the default; the layer's own value replaces both with
+ * its override flag, and can only raise them without.
+ * @param speed in mm/min
+ */
+double get_min_padding(HardwareType hw_type,
+                       LayerModule layer_module,
+                       MachineModules machine_module,
+                       bool is_high_quality,
+                       double speed,
+                       double task_min_padding,
+                       double layer_min_padding,
+                       bool layer_override) {
+  if (layer_override) {
+    return layer_min_padding;
+  }
+  double value = isnan(task_min_padding)
+                     ? get_default_min_padding(hw_type, layer_module, machine_module,
+                                               is_high_quality, speed)
+                     : task_min_padding;
+  return qMax(value, layer_min_padding);
 }
 
 /**
