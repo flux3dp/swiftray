@@ -774,15 +774,10 @@ double get_backlash_compensation(HardwareType hw_type,
       return 0.1;
     return 0;
   } else if (hw_type == HardwareType::BM2) {
-    if (machine_module == MachineModules::PRINTER_4C) {
-      if (speed_mm_s >= 500)
-        return 0.3;
-      if (speed_mm_s >= 100)
-        return 0.2;
-      return 0;
-    }
     bool is_1064 = machine_module == MachineModules::LASER_1064 ||
                    layer_module == LayerModule::LASER_1064;
+    // before the 4C table: a high quality layer keeps its own values with the
+    // 4C add-on
     if (is_high_quality) {
       // keep in sync with fluxclient get_backlash_compensation and Beam Studio
       // getHighQualityBacklash
@@ -792,6 +787,13 @@ double get_backlash_compensation(HardwareType hw_type,
       // the fixed 1064 value was not tuned for higher speeds, so it only acts
       // as a floor here
       return is_1064 ? qMax(value, 0.1) : value;
+    }
+    if (machine_module == MachineModules::PRINTER_4C) {
+      if (speed_mm_s >= 500)
+        return 0.3;
+      if (speed_mm_s >= 100)
+        return 0.2;
+      return 0;
     }
     if (is_1064) {
       return 0.1;
